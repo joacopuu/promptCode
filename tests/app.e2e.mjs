@@ -1,6 +1,6 @@
 // Recorre la app real con datos de ejemplo y la API simulada. Uso: node tests/app.e2e.mjs [ruta del .exe]
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { abridor, crearApi, crearDatos, foto, paso, RESPUESTA, resultadosDe } from './simulador.mjs'
 
@@ -18,6 +18,9 @@ const api = await crearApi((c) => {
 const errores = []
 const abrirApp = abridor({ datos, api, exe: process.argv[2], errores })
 mkdirSync('capturas', { recursive: true })
+// Un índice dañado no tiene que impedir ver ni buscar los chats.
+mkdirSync(path.join(datos.base, 'datos'), { recursive: true })
+writeFileSync(path.join(datos.base, 'datos/indice.db'), 'esto no es una base de datos'.repeat(400))
 const portapapeles = (app) => app.evaluate(({ clipboard }) => clipboard.readText())
 let app, v
 let previo = ''
@@ -244,6 +247,12 @@ try {
     assert.equal(readFileSync(path.join(datos.proyecto, 'consigna/contexto.md'), 'utf8'), 'El local abre de martes a sábado.')
     await v.getByRole('tab', { name: 'Notas' }).click()
     assert.equal(await v.getByLabel('Notas del proyecto').inputValue(), 'El local abre de martes a sábado.')
+  })
+  await paso('toma las notas editadas con otro programa', async () => {
+    writeFileSync(path.join(datos.proyecto, 'consigna/contexto.md'), 'Editado en Obsidian.')
+    await v.evaluate(() => { const real = Date.now; Date.now = () => real() + 60_000 })
+    await v.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await v.waitForFunction(() => document.querySelector('.notas textarea')?.value === 'Editado en Obsidian.')
   })
   await paso('tema oscuro, tamaños de ventana y modo liviano', async () => {
     await ir('Ajustes')

@@ -291,6 +291,12 @@ const CHOQUES: [string, string, string][] = [
 
 export const NIVELES: Record<Intensidad, string> = { 1: 'Suave', 2: 'Media', 3: 'Fuerte' }
 
+export function esEstilo(e: unknown): e is Estilo {
+  const x = e as Estilo
+  const lista = (l: unknown): boolean => Array.isArray(l) && l.every((t) => typeof t === 'string')
+  return !!x && [x.id, x.nombre, x.descripcion].every((t) => typeof t === 'string' && t) && lista(x.aporta?.es) && lista(x.aporta?.en)
+}
+
 export function buscarEstilo(id: string, propios: Estilo[] = []): Estilo | undefined {
   return propios.find((e) => e.id === id) ?? ESTILOS.find((e) => e.id === id)
 }

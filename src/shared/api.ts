@@ -53,7 +53,7 @@ export interface Api {
   abrirEnTerminal(carpeta: string, prompt: string, modelo: string, esfuerzo: string): R<void>
 
   guardarNotas(carpeta: string, notas: string): R<void>
-  guardarConsigna(carpeta: string | null, b: Borrador, prompt: string): R<ConsignaGuardada>
+  guardarConsigna(carpeta: string | null, b: Borrador, prompt: string): R<ConsignaGuardada & { sinBoveda: boolean }>
   leerHistorial(carpeta: string | null): R<ConsignaGuardada[]>
   calificar(carpeta: string, id: string, r: Resultado): R<void>
   borrarConsigna(carpeta: string, id: string): R<void>

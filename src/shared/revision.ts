@@ -48,7 +48,7 @@ export function revisar(b: Borrador, proyecto: Proyecto | null, entorno: Entorno
       texto: 'Tenés una regla absoluta. Si no puede fallar nunca, pedile a Claude Code que la convierta en un hook: un prompt no lo garantiza.'
     })
   }
-  const hueco = texto.match(/\[[^\]\n]{3,60}\](?!\()/)
+  const hueco = texto.match(/(?<![\w/\\.\]])\[[^\]\n]{3,60}\](?![(/\\\[]|\.\w)/)
   if (hueco && !hueco[0].startsWith('[dato')) {
     obs.push({ id: 'hueco', nivel: 'falta', texto: `Quedó un espacio sin completar: ${hueco[0]}` })
   }

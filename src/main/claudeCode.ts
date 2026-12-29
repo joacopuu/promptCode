@@ -23,6 +23,7 @@ function transcribir(q: Consulta): string {
 
 /** Consultas de la app: sin acceso a la computadora, sin la configuración de Claude Code y sin dejar un chat guardado. */
 export async function consultar(ruta: string, q: Consulta): Promise<Contestacion> {
+  q.senal.throwIfAborted()
   const control = new AbortController()
   const cortar = (): void => control.abort()
   q.senal.addEventListener('abort', cortar, { once: true })

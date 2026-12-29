@@ -18,7 +18,17 @@ let base: DatabaseSync | null = null
 function abrirBase(): DatabaseSync {
   if (base) return base
   const crear = (): DatabaseSync => {
-    const d = new DatabaseSync(workerData.archivo as string)
+    const d = new DatabaseSync(workerData.archivo as string, { timeout: 3000 })
+    try {
+      preparar(d)
+      return d
+    } catch (e) {
+      // Windows no deja borrar un archivo abierto: hay que soltarlo antes de rehacerlo.
+      d.close()
+      throw e
+    }
+  }
+  const preparar = (d: DatabaseSync): void => {
     d.exec('pragma journal_mode = wal; pragma synchronous = normal; pragma cache_size = -4000;')
     const { user_version: v } = d.prepare('pragma user_version').get() as { user_version: number }
     if (v !== VERSION) {
@@ -27,7 +37,6 @@ function abrirBase(): DatabaseSync {
         create virtual table partes using fts5(chat unindexed, autor unindexed, texto, tokenize = 'unicode61 remove_diacritics 2');
         pragma user_version = ${VERSION};`)
     }
-    return d
   }
   return (base = crear())
 }

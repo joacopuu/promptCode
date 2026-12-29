@@ -7,6 +7,7 @@ import type { Api, Avisos } from '../shared/api'
 import type { Ajustes, Borrador, Conexion, Esfuerzo, MensajeAsistente, Proyecto } from '../shared/tipos'
 import { armarPedido, armarRepaso, pedidoParaChat, SISTEMA, SISTEMA_ASISTENTE } from '../shared/pedido'
 import { buscarModelo, estimarTokens } from '../shared/modelos'
+import { ocultarSecretos } from '../shared/secretos'
 import * as actividad from './actividad'
 import * as almacen from './almacen'
 import { abrirEnTerminal, conexion, iniciarSesion } from './conexion'
@@ -46,7 +47,7 @@ let cerrando = false
 let ventanaLista = (): void => {}
 /** Solo se lee y escribe en carpetas que la persona eligió con el selector, ahora o antes. */
 const permitidas = new Set<string>()
-const abiertos = new Map<string, Proyecto>()
+const abiertos = new Map<string, { proyecto: Proyecto; cuando: number }>()
 const pagina = pathToFileURL(path.join(import.meta.dirname, '../renderer/index.html')).href
 
 const avisar = <A extends keyof Avisos>(aviso: A, dato: Avisos[A]): void => {
@@ -69,9 +70,9 @@ async function proyectoDe(carpeta: string | null): Promise<Proyecto | null> {
   exigir(carpeta)
   if (!carpeta) return null
   const listo = abiertos.get(carpeta)
-  if (listo) return listo
+  if (listo && Date.now() - listo.cuando < 20_000) return listo.proyecto
   const p = await abrirProyecto(carpeta, (await almacen.leerAjustes()).carpetaProyecto)
-  abiertos.set(carpeta, p)
+  abiertos.set(carpeta, { proyecto: p, cuando: Date.now() })
   return p
 }
 
@@ -180,7 +181,7 @@ const manejadores: Manejadores = {
     const a = await almacen.leerAjustes()
     const [proyecto, notas] = await Promise.all([abrirProyecto(carpeta, a.carpetaProyecto), almacen.leerNotas(carpeta, a)])
     abiertos.clear()
-    abiertos.set(carpeta, proyecto)
+    abiertos.set(carpeta, { proyecto, cuando: Date.now() })
     const ajustes = await almacen.guardarAjustes({ ...a, recientes: [carpeta, ...a.recientes.filter((r) => r !== carpeta)].slice(0, 12) })
     return { proyecto, notas, ajustes }
   },
@@ -246,13 +247,15 @@ const manejadores: Manejadores = {
       const [a, { modelos }, proyecto, previa] = await Promise.all([almacen.leerAjustes(), almacen.leerModelos(), proyectoDe(carpeta), almacen.leerCharla(carpeta)])
       const c = await conectado(a)
       const modelo = buscarModelo(a.modeloAsistente, modelos)
-      const notas = carpeta ? await almacen.leerNotas(carpeta, a) : ''
+      const enCrudo = carpeta ? await almacen.leerNotas(carpeta, a) : ''
+      const notas = a.ocultarSecretos ? ocultarSecretos(enCrudo).texto : enCrudo
       const contexto = [
         `Fecha: ${new Date().toISOString().slice(0, 10)}`,
         proyecto ? `Proyecto abierto: ${proyecto.nombre} (${proyecto.tecnologias.join(', ') || 'tecnología no reconocida'}, ${proyecto.archivos.length} archivos)` : 'No hay ningún proyecto abierto.',
         notas.trim() && `Notas de la persona sobre el proyecto:\n${notas.trim()}`
       ].filter(Boolean).join('\n')
       const consultas: string[] = []
+      control.signal.throwIfAborted()
       const r = await consultar(c.activo, c.claudeCode.ruta, {
         modelo, sistema: SISTEMA_ASISTENTE, esfuerzo: 'medium', senal: control.signal, herramientas: herramientasDelAsistente(proyecto, a),
         mensajes: [...previa.slice(-12).map(({ autor, texto: t }) => ({ autor, texto: t })), { autor: 'usuario', texto: `<situacion>\n${contexto}\n</situacion>\n\n${texto}` }],
@@ -326,9 +329,10 @@ const manejadores: Manejadores = {
     exigir(carpeta)
     const a = await almacen.leerAjustes()
     const c = await almacen.guardarConsigna(carpeta, b, prompt, a)
-    if (a.boveda) await obsidian.copiarABoveda(a.boveda, carpeta ? path.basename(carpeta) : '', c)
+    // La consigna ya quedó guardada: si la bóveda no está disponible, se avisa sin dar por fallido el guardado.
+    const sinBoveda = a.boveda ? await obsidian.copiarABoveda(a.boveda, carpeta ? path.basename(carpeta) : '', c).then(() => false, () => true) : false
     actividad.registrar('consigna.guardada', { modelo: c.modelo, estilos: c.estilos.filter((e) => !e.startsWith('propio-')) })
-    return c
+    return { ...c, sinBoveda }
   },
   leerHistorial: (carpeta) => almacen.leerHistorial(carpeta),
   calificar: (carpeta, id, r) => almacen.calificar(carpeta, id, r),
@@ -350,6 +354,7 @@ const manejadores: Manejadores = {
       ...a, recientes, confiables: confiables.filter((c) => a.confiables.includes(c)), boveda: a.boveda ? boveda : '', rutaClaude: a.rutaClaude ? rutaClaude : ''
     })
     aplicar(g)
+    if (!g.indexarChats) await lector('borrarIndice')
     return g
   },
   async exportarAjustes() {
@@ -479,7 +484,6 @@ async function crearVentana(): Promise<void> {
         message: 'Claude está ejecutando una consigna', detail: 'Si cerrás ahora, se detiene. Los cambios que ya hizo quedan en el proyecto.'
       }) === 0
       if (seguir) return
-      ejecuciones.detenerTodas()
     }
     cerrando = true
     const marcoFinal = JSON.stringify({ ...v.getNormalBounds(), maximizada: v.isMaximized() })
@@ -487,6 +491,7 @@ async function crearVentana(): Promise<void> {
     void (async () => {
       // La ventana guarda lo último que se escribió. Si no contesta, se cierra igual.
       await Promise.race([new Promise<void>((r) => ((ventanaLista = r), avisar('cerrando', null))), new Promise((r) => setTimeout(r, 2000))])
+      await Promise.race([ejecuciones.detenerTodas(), new Promise((r) => setTimeout(r, 6000))])
       await Promise.allSettled([fs.writeFile(archivoMarco, marcoFinal), Promise.race([almacen.terminarEscrituras(), new Promise((r) => setTimeout(r, 3000))])])
       v.destroy()
       app.quit()

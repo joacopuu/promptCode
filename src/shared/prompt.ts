@@ -26,6 +26,14 @@ export interface Entorno {
 /** Claude Code corta una referencia @ en el primer espacio, así que esas rutas van entre comillas invertidas. */
 export const mencion = (ruta: string): string => (/\s/.test(ruta) ? `\`${ruta}\`` : `@${ruta}`)
 
+/** Si el texto ya nombra esa ruta completa, y no otra más larga que la contiene. */
+const nombra = (texto: string, ruta: string): boolean => {
+  for (let i = texto.indexOf(ruta); i >= 0; i = texto.indexOf(ruta, i + 1)) {
+    if (!/[\p{L}\p{N}_/\\.-]/u.test(texto[i - 1] ?? ' ') && !/^(?:[\p{L}\p{N}_/\\-]|\.[\p{L}\p{N}])/u.test(texto.slice(i + ruta.length))) return true
+  }
+  return false
+}
+
 const NUEVOS = {
   necesarios: {
     es: 'Creá archivos o carpetas nuevos solo si hacen falta, y contame cuáles.',
@@ -42,7 +50,7 @@ export function lineasAutomaticas(b: Borrador, seccion: SeccionId, { modelos = M
   const { idioma, estilos, modelo } = b.opciones
   const lineas: string[] = []
   if (seccion === 'referencias') {
-    lineas.push(...b.archivos.filter((a) => !b.textos.referencias.includes(a)).map(mencion))
+    lineas.push(...b.archivos.filter((a) => !nombra(b.textos.referencias, a)).map(mencion))
   }
   if (seccion === 'alcance' && b.opciones.nuevos !== 'libre') lineas.push(NUEVOS[b.opciones.nuevos][idioma])
   if (seccion === 'enfoque') lineas.push(...lineasDeEstilo(estilos, idioma, propios))

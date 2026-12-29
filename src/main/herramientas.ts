@@ -82,7 +82,7 @@ export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes):
         if (!a.indexarChats) return 'La búsqueda en chats está apagada en Ajustes. Solo podés ver los recientes, con el texto vacío.'
         await lector('indexar')
         const r = await lector('buscar', texto, carpeta, 12)
-        return r.length ? r.map((x) => `${x.id} | ${fecha(x.fecha)} | ${x.titulo}\n  ${x.fragmento.replace(/[\u0001\u0002]/g, '')}`).join('\n') : 'Sin coincidencias.'
+        return r.length ? r.map((x) => `${x.id} | ${fecha(x.fecha)} | ${cuidar(x.titulo)}\n  ${x.fragmento.replace(/[\u0001\u0002]/g, '')}`).join('\n') : 'Sin coincidencias.'
       }
     }),
     definir({
@@ -93,7 +93,7 @@ export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes):
       ejecutar: async ({ id }) => {
         const chat = (await lector('listarChats', null, a.indexarChats)).find((c) => c.id === id)
         if (!chat) throw new Error('No existe un chat con ese identificador.')
-        return `${chat.titulo}\n\n${cuidar(recortarChat(await lector('leerChat', id, chat.carpeta), 40_000).texto)}`
+        return `${cuidar(chat.titulo)}\n\n${cuidar(recortarChat(await lector('leerChat', id, chat.carpeta), 40_000).texto)}`
       }
     }),
     definir({

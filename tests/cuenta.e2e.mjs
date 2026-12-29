@@ -8,7 +8,9 @@ import { abridor, crearApi, crearDatos, foto, paso, RESPUESTA, resultadosDe } fr
 const claude = process.env.CLAUDE_EXE ?? path.resolve('node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe')
 const datos = crearDatos()
 const nombres = (c) => (c.tools ?? []).map((t) => t.name)
+let colgar = false
 const api = await crearApi((c) => {
+  if (colgar) return Object.assign([], { colgar: true })
   const n = nombres(c)
   const previas = resultadosDe(c).length
   if (n.includes('StructuredOutput')) return previas ? [{ type: 'text', text: 'Listo.' }] : [{ type: 'tool_use', name: 'StructuredOutput', input: RESPUESTA }]
@@ -17,7 +19,7 @@ const api = await crearApi((c) => {
   }
   if (n.includes('Write')) {
     if (!previas) return [{ type: 'text', text: 'Primero te consulto algo.' }, { type: 'tool_use', name: 'AskUserQuestion', input: { questions: [{ question: '¿Qué color preferís?', header: 'Color', multiSelect: false, options: [{ label: 'Azul', description: 'El de siempre' }, { label: 'Verde', description: 'Más alegre' }] }] } }]
-    if (previas === 1) return [{ type: 'tool_use', name: 'Write', input: { file_path: path.join(datos.proyecto, 'nuevo.txt'), content: 'hola' } }]
+    if (previas === 1) return ['nuevo.txt', 'otro.txt'].map((f) => ({ type: 'tool_use', name: 'Write', input: { file_path: path.join(datos.proyecto, f), content: 'hola' } }))
     return [{ type: 'text', text: 'Creé **nuevo.txt**.' }]
   }
   return [{ type: 'text', text: 'Consigna' }]
@@ -60,8 +62,13 @@ try {
     assert.ok(!existsSync(path.join(datos.proyecto, 'nuevo.txt')), 'no debe escribir antes del permiso')
     await foto(v, '15-permiso')
     await v.getByRole('button', { name: 'Permitir', exact: true }).click()
+    await v.getByRole('heading', { name: 'Crear o reemplazar otro.txt' }).waitFor()
+    await v.getByLabel('Qué hacer en cambio').fill('Ese no hace falta')
+    await v.getByRole('button', { name: 'No permitir' }).click()
     await v.locator('.detalle .estado.lista').waitFor({ timeout: 40000 })
     assert.equal(readFileSync(path.join(datos.proyecto, 'nuevo.txt'), 'utf8'), 'hola')
+    assert.ok(!existsSync(path.join(datos.proyecto, 'otro.txt')))
+    assert.match(JSON.stringify(api.pedidos.flatMap((p) => resultadosDe(p.cuerpo))), /Ese no hace falta/)
     assert.match(JSON.stringify(resultadosDe(api.pedidos.findLast((p) => resultadosDe(p.cuerpo).length === 1 && nombres(p.cuerpo).includes('Write')).cuerpo)), /Verde/)
     await foto(v, '16-ejecucion')
   })
@@ -75,6 +82,33 @@ try {
     await v.keyboard.press('Enter')
     await v.locator('.pasos .mio', { hasText: '¿Y ahora?' }).waitFor()
     await v.locator('.detalle .estado.lista').waitFor({ timeout: 40000 })
+  })
+  await paso('muestra el archivo nuevo sin volver a abrir la carpeta', async () => {
+    await ir('Armar')
+    await v.locator('.fila', { hasText: 'nuevo.txt' }).waitFor()
+  })
+  await paso('detiene al instante', async () => {
+    colgar = true
+    await v.getByRole('button', { name: 'Ejecutar', exact: true }).last().click()
+    await v.locator('dialog').getByRole('button', { name: 'Ejecutar', exact: true }).click()
+    await v.getByText('Trabajando…').waitFor()
+    await v.waitForTimeout(1500)
+    const t = Date.now()
+    await v.getByRole('button', { name: 'Detener' }).click()
+    await v.locator('.detalle .estado.cancelada').waitFor()
+    assert.ok(Date.now() - t < 2500, `tardó ${Date.now() - t} ms`)
+    await ir('Armar')
+  })
+  await paso('cerrar con una tarea en marcha deja su registro', async () => {
+    colgar = true
+    await v.getByRole('button', { name: 'Ejecutar', exact: true }).last().click()
+    await v.locator('dialog').getByRole('button', { name: 'Ejecutar', exact: true }).click()
+    await v.getByText('Trabajando…').waitFor()
+    await v.waitForTimeout(1200)
+    await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1 })
+    await app.close()
+    const guardadas = readdirSync(path.join(datos.base, 'datos/ejecuciones')).map((f) => JSON.parse(readFileSync(path.join(datos.base, 'datos/ejecuciones', f), 'utf8')).estado)
+    assert.deepEqual(guardadas.sort(), ['cancelada', 'cancelada', 'lista'])
   })
   assert.deepEqual(errores, [])
   console.log('TODO BIEN')

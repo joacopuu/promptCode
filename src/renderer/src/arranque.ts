@@ -1,4 +1,4 @@
-import { abrirProyecto, avisar, borradorNuevo, cargarCharla, cargarChats, esperandoIngreso, guardarNotas, revisarConexion } from './acciones'
+import { abrirProyecto, actualizarProyecto, avisar, borradorNuevo, cargarCharla, cargarChats, esperandoIngreso, guardarNotas, revisarConexion } from './acciones'
 import { api, pedir } from './comun'
 import { poner, suscribir, ver } from './estado'
 
@@ -38,6 +38,7 @@ function vigilar(): void {
   api.escuchar('ejecucion', (e) => {
     const resto = ver().ejecuciones
     poner({ ejecuciones: resto.some((x) => x.id === e.id) ? resto.map((x) => (x.id === e.id ? e : x)) : [e, ...resto] })
+    if (e.fin && e.carpeta === ver().proyecto?.carpeta) void actualizarProyecto(true)
     if (e.estado === 'espera' && ver().vista !== 'ejecutar' && !ver().aviso?.accion) {
       avisar('Claude necesita tu respuesta para seguir', { nombre: 'Ver', hacer: () => poner({ vista: 'ejecutar', ejecucion: e.id }) })
     }
@@ -79,6 +80,7 @@ function vigilar(): void {
   })
   window.addEventListener('focus', () => {
     void cargarChats()
+    void actualizarProyecto()
     // Si la persona acaba de iniciar sesión en la otra ventana, se nota al volver.
     if (esperandoIngreso()) void revisarConexion(true)
   })

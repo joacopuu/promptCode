@@ -6,6 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
 import type { Ajustes, Borrador, ConsignaGuardada, Ejecucion, MensajeAsistente, Modelo, Resultado } from '../shared/tipos'
+import { esEstilo } from '../shared/estilos'
 import { esModelo, MODELOS } from '../shared/modelos'
 import { textosVacios } from '../shared/prompt'
 
@@ -48,14 +49,41 @@ export const AJUSTES_INICIALES: Ajustes = {
   boveda: ''
 }
 
+const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** OneDrive, Obsidian o el antivirus pueden tener un archivo ocupado un instante: se vuelve a intentar antes de fallar. */
+async function insistir<T>(f: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await f()
+    } catch (e) {
+      if (i >= 5 || !['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
+      await pausa(40 * 2 ** i)
+    }
+  }
+}
+/** Null solo si el archivo no existe. Cualquier otro problema se informa, para no tomar por vacío algo que sí tiene datos. */
+async function leerSiExiste(archivo: string): Promise<Buffer | null> {
+  try {
+    return await insistir(() => fs.readFile(archivo))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+}
+
 const colas = new Map<string, Promise<unknown>>()
 /** Las escrituras sobre un mismo archivo van en fila, y el reemplazo es atómico: un corte no deja archivos a medias. */
 export function escribir(archivo: string, contenido: string | Buffer): Promise<void> {
   const tarea = (colas.get(archivo) ?? Promise.resolve()).catch(() => {}).then(async () => {
     await fs.mkdir(path.dirname(archivo), { recursive: true })
     const temporal = `${archivo}.${randomUUID().slice(0, 8)}.tmp`
-    await fs.writeFile(temporal, contenido)
-    await fs.rename(temporal, archivo)
+    try {
+      await fs.writeFile(temporal, contenido)
+      await insistir(() => fs.rename(temporal, archivo))
+    } catch (e) {
+      await fs.rm(temporal, { force: true }).catch(() => {})
+      throw e
+    }
   })
   colas.set(archivo, tarea)
   return tarea
@@ -65,9 +93,13 @@ export function escribir(archivo: string, contenido: string | Buffer): Promise<v
 export const terminarEscrituras = async (): Promise<unknown> => (await filaHistorial.catch(() => {}), Promise.allSettled(colas.values()))
 
 async function leerJson<T>(archivo: string): Promise<T | null> {
+  const datos = await leerSiExiste(archivo)
+  if (!datos) return null
   try {
-    return JSON.parse(await fs.readFile(archivo, 'utf8')) as T
+    return JSON.parse(datos.toString('utf8')) as T
   } catch {
+    // Contenido dañado: se guarda una copia aparte y se empieza de nuevo.
+    await fs.copyFile(archivo, `${archivo}.danado`).catch(() => {})
     return null
   }
 }
@@ -88,6 +120,10 @@ export function completar(g: Partial<Ajustes> | null): Ajustes {
   }
   pasar(a as unknown as Record<string, unknown>, g)
   pasar(a.opciones as unknown as Record<string, unknown>, g?.opciones)
+  a.estilosPropios = a.estilosPropios.filter(esEstilo)
+  a.opciones.estilos = a.opciones.estilos.filter((e) => typeof e?.id === 'string' && [1, 2, 3].includes(e.intensidad))
+  a.recientes = a.recientes.filter((r) => typeof r === 'string')
+  a.confiables = a.confiables.filter((r) => typeof r === 'string')
   a.escala = Math.min(150, Math.max(80, Math.round(a.escala) || 100))
   a.limiteGasto = Math.max(0, a.limiteGasto || 0)
   a.carpetaProyecto = nombreDeCarpeta(a.carpetaProyecto.trim())
@@ -153,12 +189,8 @@ const clavePropia = (carpeta: string): string => createHash('sha256').update(car
 const archivoDeHistorial = (carpeta: string): string => enDatos('historial', `${clavePropia(carpeta)}.json.gz`)
 
 async function abrirHistorial(archivo: string): Promise<ConsignaGuardada[]> {
-  let datos: Buffer
-  try {
-    datos = await fs.readFile(archivo)
-  } catch {
-    return []
-  }
+  const datos = await leerSiExiste(archivo)
+  if (!datos) return []
   try {
     return JSON.parse((await descomprimir(datos)).toString('utf8'))
   } catch {
@@ -246,7 +278,7 @@ const archivoDeNotas = (carpeta: string, a: Ajustes): string =>
 
 export async function leerNotas(carpeta: string, a: Ajustes): Promise<string> {
   const otra = archivoDeNotas(carpeta, { ...a, guardarEnProyecto: !a.guardarEnProyecto })
-  const texto = await fs.readFile(archivoDeNotas(carpeta, a), 'utf8').catch(() => fs.readFile(otra, 'utf8').catch(() => ''))
+  const texto = ((await leerSiExiste(archivoDeNotas(carpeta, a))) ?? (await leerSiExiste(otra)))?.toString('utf8') ?? ''
   return texto.replace(/^\uFEFF/, '')
 }
 

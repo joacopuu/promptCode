@@ -197,10 +197,10 @@ export default function Ajustes() {
             </>
           )}
           <Tilde valor={a.ocultarSecretos} cambiar={(ocultarSecretos) => g({ ocultarSecretos })} nota="Reconoce los formatos más comunes. Igual conviene revisar qué se envía.">Ocultar claves y contraseñas antes de enviar material a Claude</Tilde>
-          <Tilde valor={a.indexarChats} cambiar={(indexarChats) => g({ indexarChats })} nota="Permite buscar dentro de los chats y conservarlos aunque Claude Code los borre. Queda en tu computadora.">Mantener un índice de mis chats</Tilde>
+          <Tilde valor={a.indexarChats} cambiar={(indexarChats) => g({ indexarChats })} nota="Permite buscar dentro de los chats y conservarlos aunque Claude Code los borre. Queda en tu computadora, y al apagarlo se elimina.">Mantener un índice de mis chats</Tilde>
           <Tilde valor={a.registrarActividad} cambiar={(registrarActividad) => g({ registrarActividad })} nota="Queda en tu computadora, sin el texto de tus pedidos.">Registrar mi actividad</Tilde>
           <div className="botones">
-            <button className="enlace" onClick={() => void intentar(async () => (await pedir(api.borrarIndice()), avisar('Índice borrado')))}>Borrar el índice de chats</button>
+            {a.indexarChats && <button className="enlace" onClick={() => void intentar(async () => (await pedir(api.borrarIndice()), avisar('El índice se vuelve a crear en la próxima búsqueda')))}>Rehacer el índice de chats</button>}
             <button className="enlace" onClick={() => void intentar(async () => (await pedir(api.borrarActividad()), avisar('Actividad borrada')))}>Borrar la actividad</button>
           </div>
         </section>

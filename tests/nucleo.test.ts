@@ -4,7 +4,8 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Borrador, Proyecto } from '../src/shared/tipos'
 import { armarSinIA, componer, lineasAutomaticas, mencion, textoFinal, textosVacios } from '../src/shared/prompt'
-import { choquesEntre, ESTILOS } from '../src/shared/estilos'
+import { choquesEntre, esEstilo, ESTILOS } from '../src/shared/estilos'
+import { detectarTarea } from '../src/shared/tareas'
 import { costo, buscarModelo, esfuerzoRecomendado, esModelo, MODELOS } from '../src/shared/modelos'
 import { revisar } from '../src/shared/revision'
 import { ocultarSecretos, TAPADO } from '../src/shared/secretos'
@@ -30,6 +31,11 @@ describe('composición del prompt', () => {
   it('agrega archivos sin repetir los que ya nombraste', () => {
     const b = borrador({ archivos: ['src/a.ts', 'src/b.ts'], textos: { ...textosVacios(), referencias: 'Imitá @src/a.ts' } })
     expect(lineasAutomaticas(b, 'referencias')).toEqual(['@src/b.ts'])
+  })
+  it('no confunde un archivo con otro cuya ruta lo contiene', () => {
+    const con = (referencias: string, archivos: string[]) => lineasAutomaticas(borrador({ archivos, textos: { ...textosVacios(), referencias } }), 'referencias')
+    expect(con('Seguí @src/index.ts.', ['index.ts', 'src/index.ts'])).toEqual(['@index.ts'])
+    expect(con('Mirá @src/api.tsx', ['src/api.ts'])).toEqual(['@src/api.ts'])
   })
   it('no usa @ en rutas con espacios', () => {
     expect(mencion('mi carpeta/a.ts')).toBe('`mi carpeta/a.ts`')
@@ -105,6 +111,20 @@ describe('revisión', () => {
     })
     expect(ids(b)).toEqual(expect.arrayContaining(['choque-0', 'absolutas', 'frase-vieja', 'secretos']))
   })
+  it('distingue un espacio sin completar de una ruta', () => {
+    const con = (objetivo: string) => ids(borrador({ textos: { ...textosVacios(), objetivo, verificacion: 'Corré los tests.' } })).includes('hueco')
+    expect([con('La pantalla [cuál] se ve mal.'), con('Quiero [qué cosa].')]).toEqual([true, true])
+    expect([con('Arreglá @app/blog/[slug]/page.tsx'), con('Mirá app/[id].tsx'), con('Leé [la guía](x)')]).toEqual([false, false, false])
+  })
+  it('reconoce el tipo de trabajo por cómo está contado', () => {
+    const tipo = (t: string) => detectarTarea(t)?.id
+    expect([tipo('el login no funciona, a veces tira error'), tipo('quiero agregar un botón nuevo'), tipo('la página se ve fea, rediseñala'), tipo('tarda mucho en cargar, optimizá'), tipo('hola')])
+      .toEqual(['error', 'funcion', 'diseno', 'rendimiento', undefined])
+  })
+  it('descarta estilos mal armados', () => {
+    expect(ESTILOS.every(esEstilo)).toBe(true)
+    expect([{ id: 'x', nombre: 'X' }, null, { id: 'x', nombre: 'X', descripcion: 'd', aporta: { es: [1], en: [] } }].some(esEstilo)).toBe(false)
+  })
   it('todos los choques nombran estilos que existen', () => {
     expect(choquesEntre(ESTILOS.map((e) => ({ id: e.id, intensidad: 1 as const }))).length).toBe(13)
   })
@@ -118,7 +138,16 @@ describe('datos ocultos', () => {
     ['"password": "hunter2hunter"', 1],
     ['const key = process.env.API_KEY', 0],
     ['apiKey: process.env.ANTHROPIC_API_KEY', 0],
-    ['El token vence cada hora', 0]
+    ['El token vence cada hora', 0],
+    ['API_TOKEN=abc123def456ghi', 1],
+    ['la contraseña es perro1234', 1],
+    ['const secret: string = "s3cr3tisimo99"', 1],
+    ['password: z.string().min(8)', 0],
+    ['const tokenUrl = "https://ejemplo.com/oauth"', 0],
+    ['type Props = { apiKey: undefined; password: string }', 0],
+    ['const token = useSessionToken2()', 0],
+    ['token = config.tokenDeAcceso1', 0],
+    ['tokenType: "access-token-refresh"', 0]
   ])('%s', (texto, cantidad) => {
     const r = ocultarSecretos(texto)
     expect(r.cantidad).toBe(cantidad)

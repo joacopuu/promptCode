@@ -55,6 +55,7 @@ export const conectarCuenta = (): Promise<void> => intentar(async () => {
 
 let notasGuardadas = ''
 export async function abrirProyecto(carpeta: string, conservar = false): Promise<void> {
+  await guardarNotas()
   const r = await pedir(api.abrirProyecto(carpeta))
   const b = ver().borrador
   const veniaDeOtro = !conservar && ver().proyecto !== null
@@ -74,6 +75,21 @@ export async function abrirProyecto(carpeta: string, conservar = false): Promise
     }
   })
   await Promise.all([cargarChats(), cargarCharla()])
+}
+/** Vuelve a mirar la carpeta: aparecen los archivos nuevos y las notas que se hayan editado con otro programa. */
+let mirada = Date.now()
+export async function actualizarProyecto(forzar = false): Promise<void> {
+  const carpeta = ver().proyecto?.carpeta
+  if (!carpeta || (!forzar && Date.now() - mirada < 15_000)) return
+  mirada = Date.now()
+  const r = await api.abrirProyecto(carpeta)
+  if (!r.ok || ver().proyecto?.carpeta !== carpeta) return
+  const sinCambios = ver().borrador.notas === notasGuardadas
+  if (sinCambios && r.dato.notas !== notasGuardadas) {
+    notasGuardadas = r.dato.notas
+    cambiar({ notas: r.dato.notas })
+  }
+  poner({ proyecto: r.dato.proyecto })
 }
 export const elegirProyecto = (): Promise<void> => intentar(async () => {
   const c = await pedir(api.elegirCarpeta())
@@ -118,11 +134,20 @@ export function aplicar(r: RespuestaIA, mensaje: string): void {
 const gasto = (costo: number, via: 'cuenta' | 'api'): string =>
   via === 'cuenta' && ver().conexion?.claudeCode.plan ? 'Usó tu plan de Claude.' : `Costó ${formatoDolares(costo)}.`
 
+/** Si mientras Claude escribía se abrió otra consigna o proyecto, la respuesta no se aplica: pisaría algo ajeno. */
+function sigueAbierta(id: string, carpeta: string | undefined): boolean {
+  if (ver().borrador.id === id && ver().proyecto?.carpeta === carpeta) return true
+  avisar('La respuesta era para la consigna anterior, así que no se aplicó a esta.')
+  return false
+}
+
 export async function armar(): Promise<void> {
   if (ver().armando !== null || !ver().borrador.pedido.trim()) return
+  const { borrador, proyecto } = ver()
   poner({ armando: 0 })
   try {
-    const r = await pedir(api.generar(ver().borrador, ver().proyecto?.carpeta ?? null))
+    const r = await pedir(api.generar(borrador, proyecto?.carpeta ?? null))
+    if (!sigueAbierta(borrador.id, proyecto?.carpeta)) return
     aplicar(r.respuesta, `Consigna armada. ${gasto(r.costo, r.via)}`)
     if (ver().ajustes.ejecutarSolo) await ejecutarSola()
   } catch (e) {
@@ -141,9 +166,11 @@ async function ejecutarSola(): Promise<void> {
 }
 export async function ajustar(instruccion: string): Promise<boolean> {
   if (ver().armando !== null) return false
+  const { borrador, proyecto } = ver()
   poner({ armando: 0 })
   try {
-    const r = await pedir(api.ajustarConsigna(ver().borrador, ver().proyecto?.carpeta ?? null, instruccion))
+    const r = await pedir(api.ajustarConsigna(borrador, proyecto?.carpeta ?? null, instruccion))
+    if (!sigueAbierta(borrador.id, proyecto?.carpeta)) return false
     aplicar(r.respuesta, `Consigna ajustada. ${gasto(r.costo, r.via)}`)
     return true
   } catch (e) {
@@ -188,7 +215,8 @@ export const guardarConsigna = (): Promise<void> => intentar(async () => {
   if (!prompt) return
   const { proyecto, borrador, ajustes } = ver()
   const c = await pedir(api.guardarConsigna(proyecto?.carpeta ?? null, borrador, prompt))
-  avisar(c.archivo ? `Guardada en ${ajustes.carpetaProyecto}/prompts` : 'Guardada en la app')
+  const donde = c.archivo ? `Guardada en ${ajustes.carpetaProyecto}/prompts` : 'Guardada en la app'
+  avisar(c.sinBoveda ? `${donde}, pero no se pudo copiar a la bóveda` : donde)
 })
 export const retomar = (c: ConsignaGuardada): Promise<void> => intentar(async () => {
   if (c.carpeta && c.carpeta !== ver().proyecto?.carpeta) await abrirProyecto(c.carpeta)
@@ -229,19 +257,22 @@ export const ejecutar = (permisos: PermisosEjecucion): Promise<void> => intentar
 
 // --- Asistente ---
 
+let turnoPregunta = 0
 export async function preguntar(texto: string): Promise<void> {
   const limpio = texto.trim()
   if (!limpio || ver().escribiendo) return
   const carpeta = ver().proyecto?.carpeta ?? null
   const previa = ver().charla
+  const turno = ++turnoPregunta
   poner({ charla: [...previa, { autor: 'usuario', texto: limpio }], escribiendo: { texto: '', consultas: [] }, vista: 'asistente' })
   try {
     const r = await pedir(api.preguntar(limpio, carpeta))
     if ((ver().proyecto?.carpeta ?? null) === carpeta) poner({ charla: [...ver().charla, r] })
   } catch (e) {
+    if (turno !== turnoPregunta) return
     if ((ver().proyecto?.carpeta ?? null) === carpeta) poner({ charla: previa })
     avisar((e as Error).message, { nombre: 'Reintentar', hacer: () => void preguntar(limpio) })
   } finally {
-    poner({ escribiendo: null })
+    if (turno === turnoPregunta) poner({ escribiendo: null })
   }
 }
