@@ -59,6 +59,8 @@ export interface Opciones {
   idioma: Idioma
   formato: Formato
   mayusculas: boolean
+  /** Dónde se va a usar: en Claude Code, que trabaja sobre la carpeta, o en un chat, que solo ve lo que le pegues. */
+  destino: 'code' | 'chat'
   /** Qué puede hacer Claude con archivos y carpetas nuevos. */
   nuevos: 'libre' | 'necesarios' | 'ninguno'
 }
@@ -78,6 +80,67 @@ export interface Borrador {
   archivos: string[]
   chats: string[]
   preguntas: Pregunta[]
+  /** Cómo la revisó el equipo de agentes. */
+  informe?: Informe
+  versiones?: Version[]
+}
+
+/** Cuánto trabaja el equipo antes de devolver una consigna. */
+export type Revision = 'rapida' | 'completa' | 'maxima'
+export type Rol = 'explorador' | 'redactor' | 'alternativa' | 'lectura' | 'contraste' | 'editor' | 'filtros'
+export type Gravedad = 'grave' | 'media' | 'leve'
+
+export interface PasoEquipo {
+  id: number
+  rol: Rol
+  estado: 'en-curso' | 'listo' | 'fallo'
+  detalle: string
+  ronda: number
+  ms?: number
+  consultas?: string[]
+}
+
+export interface Objecion {
+  de: 'lectura' | 'contraste' | 'filtros'
+  gravedad: Gravedad
+  seccion: SeccionId | null
+  problema: string
+  propuesta: string
+  ronda: number
+  decision?: 'aplicada' | 'rechazada'
+  motivo?: string
+}
+
+export interface Hecho {
+  dato: string
+  fuente: string
+}
+
+export interface Informe {
+  nivel: Revision
+  /** aprobada: nadie objetó nada importante. corregida: se arregló lo objetado. dudas: queda algo sin resolver. cortada: la revisión no terminó. */
+  estado: 'aprobada' | 'corregida' | 'dudas' | 'cortada'
+  aviso?: string
+  pasos: PasoEquipo[]
+  hechos: Hecho[]
+  /** Archivos del proyecto que el explorador considera importantes para esta tarea. */
+  archivos: string[]
+  objeciones: Objecion[]
+  /** Cómo entendió la consigna un agente que solo leyó el texto final. */
+  entendio?: string
+  /** Esa lectura es de antes de las últimas correcciones. */
+  entendioAntes?: boolean
+  ms: number
+  /** Las secciones tal como salieron de la revisión: sirve para saber si después las cambiaste. */
+  sobre: string
+}
+
+export interface Version {
+  nombre: string
+  fecha: number
+  textos: Textos
+  preguntas: Pregunta[]
+  informe?: Informe
 }
 
 export interface ArchivoProyecto {
@@ -91,9 +154,13 @@ export interface Proyecto {
   tecnologias: string[]
   /** Comandos reales del proyecto que sirven para comprobar el trabajo. */
   comprobaciones: string[]
+  /** Todos los comandos propios del proyecto, para detectar los inventados. */
+  comandos: string[]
   tieneClaudeMd: boolean
   archivos: ArchivoProyecto[]
   recortado: boolean
+  /** Archivos que la app no puede leer, como imágenes o PDF. Se listan para que se sepa que existen. */
+  otros: string[]
   rama?: string
   sinGuardar?: number
 }
@@ -124,6 +191,8 @@ export interface ConsignaGuardada {
   modelo: string
   estilos: string[]
   resultado: Resultado
+  /** Qué faltó o qué salió bien, contado por la persona. */
+  comentario?: string
   borrador: Borrador
   prompt: string
 }
@@ -141,8 +210,12 @@ export interface Ajustes {
   modeloGenerador: string
   modeloAsistente: string
   esfuerzoGenerador: Esfuerzo
-  /** Hace una segunda pasada de revisión sobre cada consigna armada. */
-  repasar: boolean
+  revision: Revision
+  /** Un agente recorre el proyecto antes de escribir la consigna. */
+  explorar: boolean
+  modeloExplorador: string
+  /** El que da la tercera opinión. La segunda la da el modelo que va a recibir la consigna. */
+  modeloContraste: string
   opciones: Opciones
   guardarEnProyecto: boolean
   carpetaProyecto: string

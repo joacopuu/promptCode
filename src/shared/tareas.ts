@@ -1,4 +1,5 @@
 import type { Idioma, Proyecto } from './tipos'
+import { detectarAmbito } from './ambitos'
 
 export type TipoTarea = 'error' | 'funcion' | 'diseno' | 'orden' | 'rendimiento' | 'entender' | 'documentar' | 'nuevo'
 
@@ -114,6 +115,9 @@ export function detectarTarea(pedido: string): Tarea | null {
 }
 
 export function verificacionSugerida(proyecto: Proyecto | null, idioma: Idioma, pedido = ''): string {
+  const ambito = detectarAmbito(pedido, proyecto)
+  // Un texto o un trabajo de estudio no se comprueba con tests, aunque esté dentro de un proyecto de programación.
+  if (ambito?.sinCodigo) return ambito.verificar[idioma]
   const tarea = detectarTarea(pedido)
   const comandos = tarea?.id === 'entender' ? [] : (proyecto?.comprobaciones ?? [])
   const partes: string[] = []
@@ -126,6 +130,7 @@ export function verificacionSugerida(proyecto: Proyecto | null, idioma: Idioma, 
         : `Run ${lista} and keep fixing until they pass. Show me the output.`
     )
   }
+  if (!partes.length && ambito) partes.push(ambito.verificar[idioma])
   if (!partes.length) {
     partes.push(
       idioma === 'es'

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Consigna: prompts para Claude Code, bien armados</title>
-<meta name="description" content="App de Windows que convierte un pedido desordenado en un prompt listo para Claude Code. Lee tu proyecto y tus chats, y lo ejecuta si querés.">
+<meta name="description" content="App de Windows que convierte un pedido desordenado en un prompt para Claude. Explora tu proyecto y le pide dos opiniones a otros agentes antes de dártelo.">
 <meta property="og:title" content="Consigna: prompts para Claude Code, bien armados">
-<meta property="og:description" content="Contás qué querés con tus palabras. Consigna lee tu proyecto y arma el prompt.">
+<meta property="og:description" content="Contás qué querés con tus palabras. Un equipo de agentes explora tu proyecto, arma el prompt y lo revisa.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="es_AR">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#dbe5ee">
@@ -77,7 +77,7 @@ footer { border-top: 1px solid var(--linea); padding: 26px 0 40px; color: var(--
 <div class="entrada ancho">
   <div>
     <h1>Contalo como te salga. Claude Code recibe el pedido bien armado.</h1>
-    <p>Consigna lee tu proyecto y tus chats anteriores, y convierte lo que querés en un prompt listo para usar.</p>
+    <p>Consigna explora tu proyecto, escribe el prompt y se lo hace revisar a otros dos agentes antes de dártelo.</p>
     <div class="acciones"><a class="boton" href="https://github.com/joacopuu/promptCode/releases/latest">Descargar para Windows</a></div>
   </div>
   <img class="pantalla" src="../docs/imagenes/armar.png" width="1803" height="1020" alt="Ventana de Consigna: a la izquierda los archivos del proyecto, en el centro el pedido y a la derecha la hoja con el prompt, donde cada sección tiene su color de resaltador." fetchpriority="high">
@@ -93,6 +93,12 @@ footer { border-top: 1px solid var(--linea); padding: 26px 0 40px; color: var(--
     <p style="--c:#ffa8c5"><b>Restricciones</b><span>No agregues librerías: el sitio tiene que cargar rápido con datos móviles.</span></p>
     <p style="--c:#7fe5c4"><b>Verificación</b><span>Escribí un test que intente cancelar con 3 horas y con 1 hora de anticipación. Ejecutá npm run test hasta que pase.</span></p>
   </div>
+</section>
+
+<section class="ancho">
+  <h2>Dos opiniones antes de dártela</h2>
+  <p style="max-width:40em;margin-top:16px">Un agente lee solo el texto final y cuenta qué haría. Otro lo compara con tu pedido y busca qué falta, qué sobra y qué se inventó. Un editor decide, y vos ves cada decisión.</p>
+  <img class="pantalla" src="../docs/imagenes/informe.png" width="1803" height="1020" loading="lazy" alt="El informe de revisión muestra cómo entendió la consigna otro agente, dos objeciones y qué se hizo con cada una.">
 </section>
 
 <section class="ancho dos">
@@ -121,7 +127,7 @@ footer { border-top: 1px solid var(--linea); padding: 26px 0 40px; color: var(--
 
 <section class="ancho privado">
   <h2>Vos decidís qué ve Claude</h2>
-  <p>Al armar una consigna solo se envía lo que marcaste, y podés leer el texto exacto antes. El asistente consulta los archivos y chats que necesita, y te muestra cuáles leyó.</p>
+  <p>Se envía lo que marcaste, y podés leer el texto exacto antes. El explorador y el asistente consultan los archivos y chats que necesitan, y te muestran cuáles leyeron. El explorador se puede apagar.</p>
   <p>En los dos casos, la app tapa las claves y contraseñas que reconoce, y no abre archivos .env ni certificados.</p>
   <p>Todo lo que guarda son archivos de texto comunes, dentro de cada proyecto. También se pueden abrir con Obsidian.</p>
 </section>

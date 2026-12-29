@@ -1,4 +1,4 @@
-import type { Ajustes, Borrador, ConsignaGuardada, Esfuerzo, Opciones, PermisosEjecucion, RespuestaIA } from '../../shared/tipos'
+import type { Ajustes, Borrador, ConsignaGuardada, Esfuerzo, Informe, Opciones, PermisosEjecucion, RespuestaIA } from '../../shared/tipos'
 import { SECCIONES } from '../../shared/tipos'
 import { leerRespuestaDeChat } from '../../shared/pedido'
 import { buscarModelo, esfuerzoRecomendado } from '../../shared/modelos'
@@ -122,14 +122,27 @@ export async function guardarNotas(): Promise<void> {
 
 // --- Consigna ---
 
-/** Reemplaza las secciones y deja volver atrás, porque pisa lo que hayas editado a mano. */
-export function aplicar(r: RespuestaIA, mensaje: string): void {
+const MAXIMO_VERSIONES = 10
+/** Reemplaza las secciones. La versión anterior queda guardada, porque pisa lo que hayas editado a mano. */
+export function aplicar(r: RespuestaIA, mensaje: string, como: string, informe?: Informe): void {
   const { borrador: previo, proyecto } = ver()
   const habia = SECCIONES.some((s) => previo.textos[s].trim())
   const textos = { ...textosVacios(), ...r.textos }
   if (!textos.verificacion.trim()) textos.verificacion = verificacionSugerida(proyecto, previo.opciones.idioma, previo.pedido)
-  poner({ borrador: { ...previo, textos, preguntas: r.preguntas.map((pregunta) => ({ pregunta, respuesta: '' })) }, recien: Date.now() })
-  avisar(mensaje, habia ? { nombre: 'Deshacer', hacer: () => cambiar({ textos: previo.textos, preguntas: previo.preguntas }) } : undefined)
+  const respondidas = new Map(previo.preguntas.map((p) => [p.pregunta, p.respuesta]))
+  poner({
+    borrador: {
+      ...previo, textos, informe, preguntas: r.preguntas.map((pregunta) => ({ pregunta, respuesta: respondidas.get(pregunta) ?? '' })),
+      versiones: habia ? [{ nombre: `Antes de ${como}`, fecha: Date.now(), textos: previo.textos, preguntas: previo.preguntas, informe: previo.informe }, ...(previo.versiones ?? [])].slice(0, MAXIMO_VERSIONES) : previo.versiones
+    },
+    recien: Date.now()
+  })
+  const { textos: t, preguntas, informe: i, versiones } = previo
+  avisar(mensaje, habia ? { nombre: 'Deshacer', hacer: () => cambiar({ textos: t, preguntas, informe: i, versiones }) } : undefined)
+}
+export function volverA(n: number): void {
+  const v = ver().borrador.versiones?.[n]
+  if (v) aplicar({ textos: v.textos, preguntas: v.preguntas.map((p) => p.pregunta) }, 'Versión recuperada', 'recuperar otra versión', v.informe)
 }
 const gasto = (costo: number, via: 'cuenta' | 'api'): string =>
   via === 'cuenta' && ver().conexion?.claudeCode.plan ? 'Usó tu plan de Claude.' : `Costó ${formatoDolares(costo)}.`
@@ -144,11 +157,11 @@ function sigueAbierta(id: string, carpeta: string | undefined): boolean {
 export async function armar(): Promise<void> {
   if (ver().armando !== null || !ver().borrador.pedido.trim()) return
   const { borrador, proyecto } = ver()
-  poner({ armando: 0 })
+  poner({ armando: 0, equipo: [] })
   try {
     const r = await pedir(api.generar(borrador, proyecto?.carpeta ?? null))
     if (!sigueAbierta(borrador.id, proyecto?.carpeta)) return
-    aplicar(r.respuesta, `Consigna armada. ${gasto(r.costo, r.via)}`)
+    aplicar(r.respuesta, `Consigna armada. ${gasto(r.costo, r.via)}`, 'volver a armar', r.informe)
     if (ver().ajustes.ejecutarSolo) await ejecutarSola()
   } catch (e) {
     avisar((e as Error).message)
@@ -159,6 +172,7 @@ export async function armar(): Promise<void> {
 async function ejecutarSola(): Promise<void> {
   const { proyecto, borrador, ajustes } = ver()
   if (!proyecto) return avisar('No se ejecutó sola porque no hay ningún proyecto abierto.')
+  if (borrador.informe?.estado === 'dudas' || borrador.informe?.estado === 'cortada') return avisar('No se ejecutó sola: la revisión dejó algo sin resolver.')
   if (borrador.preguntas.length) return avisar('No se ejecutó sola: Claude dejó preguntas para afinarla.')
   if (revisar(borrador, proyecto, entorno()).some((o) => o.nivel === 'falta')) return avisar('No se ejecutó sola: revisá los avisos de la hoja.')
   if (!ajustes.confiables.includes(proyecto.carpeta)) return poner({ lanzar: true })
@@ -167,11 +181,11 @@ async function ejecutarSola(): Promise<void> {
 export async function ajustar(instruccion: string): Promise<boolean> {
   if (ver().armando !== null) return false
   const { borrador, proyecto } = ver()
-  poner({ armando: 0 })
+  poner({ armando: 0, equipo: [] })
   try {
     const r = await pedir(api.ajustarConsigna(borrador, proyecto?.carpeta ?? null, instruccion))
     if (!sigueAbierta(borrador.id, proyecto?.carpeta)) return false
-    aplicar(r.respuesta, `Consigna ajustada. ${gasto(r.costo, r.via)}`)
+    aplicar(r.respuesta, `${instruccion.trim() ? 'Consigna ajustada' : 'Consigna revisada'}. ${gasto(r.costo, r.via)}`, instruccion.trim() ? `ajustar: ${instruccion.trim().slice(0, 60)}` : 'la revisión', r.informe)
     return true
   } catch (e) {
     avisar((e as Error).message)
@@ -183,17 +197,21 @@ export async function ajustar(instruccion: string): Promise<boolean> {
 export function ordenarSinIA(): void {
   const { borrador, proyecto } = ver()
   if (!borrador.pedido.trim()) return
-  aplicar({ textos: armarSinIA(borrador, proyecto), preguntas: [] }, 'Pedido ordenado. Revisá cada sección y completá lo que falte.')
+  aplicar({ textos: armarSinIA(borrador, proyecto), preguntas: [] }, 'Pedido ordenado. Revisá cada sección y completá lo que falte.', 'ordenar sin IA')
   void api.anotarOrden()
 }
 export const copiarPedido = (): Promise<void> => intentar(async () => {
   await pedir(api.copiarPedido(ver().borrador, ver().proyecto?.carpeta ?? null))
   poner({ esperandoChat: true })
 })
+export const copiarRevision = (): Promise<void> => intentar(async () => {
+  await pedir(api.copiarRevision(ver().borrador, ver().proyecto?.carpeta ?? null))
+  poner({ esperandoChat: true })
+})
 export const pegarRespuesta = (): Promise<void> => intentar(async () => {
   const r = leerRespuestaDeChat(await pedir(api.pegar()))
   if (!r) throw new Error('Lo que copiaste no tiene las secciones. Copiá la respuesta completa de Claude, desde <objetivo>.')
-  aplicar(r, 'Consigna armada')
+  aplicar(r, 'Consigna armada', 'pegar la respuesta')
   poner({ esperandoChat: false })
 })
 export function empezarOtra(): void {
@@ -241,6 +259,7 @@ export const esfuerzoActual = (): Esfuerzo =>
   esfuerzoRecomendado(buscarModelo(ver().borrador.opciones.modelo, ver().modelos), ver().borrador.opciones.estilos, ver().ajustes.estilosPropios)
 
 export const pedirEjecucion = (): void => {
+  if (ver().borrador.opciones.destino === 'chat') return avisar('Esta consigna es para un chat. Copiala y pegala ahí.')
   if (!promptActual()) return avisar('Primero armá una consigna.')
   if (!ver().proyecto) return avisar('Abrí la carpeta donde tiene que trabajar Claude.', { nombre: 'Abrir carpeta', hacer: () => void elegirProyecto() })
   poner({ lanzar: true })

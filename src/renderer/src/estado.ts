@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Ajustes, Borrador, Chat, Conexion, Ejecucion, Material, MensajeAsistente, Modelo, Proyecto, SeccionId } from '../../shared/tipos'
+import type { Ajustes, Borrador, Chat, Conexion, Ejecucion, Material, MensajeAsistente, Modelo, PasoEquipo, Proyecto, SeccionId } from '../../shared/tipos'
 
 export const VISTAS = ['armar', 'asistente', 'ejecutar', 'proyecto', 'buscar', 'guardadas', 'actividad', 'ajustes'] as const
 export type Vista = (typeof VISTAS)[number]
@@ -24,6 +24,8 @@ export interface Estado {
   foco: SeccionId | null
   /** Caracteres recibidos mientras Claude arma la consigna. Null cuando no está trabajando. */
   armando: number | null
+  /** Lo que va haciendo cada agente mientras se arma. */
+  equipo: PasoEquipo[]
   /** Cambia cada vez que llega una consigna nueva: dispara el recorrido del resaltador. */
   recien: number
   esperandoChat: boolean

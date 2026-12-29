@@ -1,13 +1,16 @@
-import { memo, useMemo, useState } from 'react'
-import type { Intensidad, Opciones, SeccionId } from '../../../shared/tipos'
+import { memo, useDeferredValue, useMemo, useState } from 'react'
+import type { Intensidad, Opciones, Revision, SeccionId } from '../../../shared/tipos'
 import { SECCIONES } from '../../../shared/tipos'
 import { buscarEstilo, ESTILOS, NIVELES } from '../../../shared/estilos'
-import { buscarModelo, costo } from '../../../shared/modelos'
+import { detectarAmbito } from '../../../shared/ambitos'
+import { costoEstimado, REVISIONES } from '../../../shared/equipo'
+import { buscarModelo } from '../../../shared/modelos'
 import { lineasAutomaticas, NOMBRES } from '../../../shared/prompt'
 import { detectarTarea, TAREAS } from '../../../shared/tareas'
-import { ajustar, armar, cambiar, cambiarOpciones, copiarPedido, empezarOtra, ir, ordenarSinIA, pegarRespuesta } from '../acciones'
-import { api, Dialogo, formatoDolares, formatoNumero, Opcion, plural, Tilde } from '../comun'
+import { ajustar, armar, cambiar, cambiarOpciones, copiarPedido, copiarRevision, empezarOtra, guardarAjustes, ir, ordenarSinIA, pegarRespuesta, volverA } from '../acciones'
+import { Dialogo, formatoDolares, formatoFecha, formatoNumero, Opcion, plural, Tilde } from '../comun'
 import { poner, usar, ver } from '../estado'
+import { EquipoEnVivo, Informe } from './Informe'
 
 const FORMATOS: Record<Opciones['formato'], string> = { titulos: 'Con títulos', natural: 'Texto corrido', xml: 'Con etiquetas' }
 
@@ -51,12 +54,14 @@ function Pedido() {
 
 const Estilos = memo(function Estilos() {
   const opciones = usar((e) => e.borrador.opciones)
-  const pedido = usar((e) => e.borrador.pedido)
+  // Reconocer el tipo de trabajo espera a que el teclado esté libre.
+  const pedido = useDeferredValue(usar((e) => e.borrador.pedido))
   const modelos = usar((e) => e.modelos)
   const propios = usar((e) => e.ajustes.estilosPropios)
   const [mirado, setMirado] = useState<string | null>(null)
   const elegidos = opciones.estilos
-  const tarea = useMemo(() => detectarTarea(pedido), [pedido])
+  const proyecto = usar((e) => e.proyecto)
+  const { tarea, ambito } = useMemo(() => ({ tarea: detectarTarea(pedido), ambito: detectarAmbito(pedido, proyecto) }), [pedido, proyecto])
   const sugerido = tarea && !elegidos.some((x) => x.id === tarea.estilo) ? buscarEstilo(tarea.estilo) : undefined
   const enMira = mirado ? buscarEstilo(mirado, propios) : undefined
   const destino = buscarModelo(opciones.modelo, modelos)
@@ -96,9 +101,15 @@ const Estilos = memo(function Estilos() {
         </ul>
       )}
       <details className="opciones">
-        <summary>Para {destino.nombre}, en {opciones.idioma === 'es' ? 'español' : 'inglés'}, {FORMATOS[opciones.formato].toLowerCase()}{opciones.nuevos !== 'libre' && ', con límite a los archivos nuevos'}{opciones.mayusculas && ', con reglas en mayúsculas'}. <u>Cambiar</u></summary>
+        <summary>Para {opciones.destino === 'chat' ? 'un chat de Claude' : `Claude Code con ${destino.nombre}`}{ambito && `, sobre ${ambito.nombre}`}, en {opciones.idioma === 'es' ? 'español' : 'inglés'}, {FORMATOS[opciones.formato].toLowerCase()}{opciones.nuevos !== 'libre' && opciones.destino !== 'chat' && ', con límite a los archivos nuevos'}{opciones.mayusculas && ', con reglas en mayúsculas'}. <u>Cambiar</u></summary>
       <div className="destino">
-        <label>Modelo que lo recibe
+        <label>Dónde la vas a usar
+          <select className="campo" value={opciones.destino} onChange={(e) => cambiarOpciones({ destino: e.target.value as Opciones['destino'] })}>
+            <option value="code">Claude Code</option>
+            <option value="chat">Un chat de Claude</option>
+          </select>
+        </label>
+        <label>Modelo que la recibe
           <select className="campo" value={opciones.modelo} onChange={(e) => cambiarOpciones({ modelo: e.target.value })}>
             {modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
           </select>
@@ -114,13 +125,13 @@ const Estilos = memo(function Estilos() {
             {Object.entries(FORMATOS).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
           </select>
         </label>
-        <label>Archivos y carpetas nuevos
+        {opciones.destino !== 'chat' && <label>Archivos y carpetas nuevos
           <select className="campo" value={opciones.nuevos} onChange={(e) => cambiarOpciones({ nuevos: e.target.value as Opciones['nuevos'] })}>
             <option value="libre">Claude decide</option>
             <option value="necesarios">Solo los necesarios</option>
             <option value="ninguno">Ninguno</option>
           </select>
-        </label>
+        </label>}
       </div>
       <p className="descripcion"><b>{destino.nombre}:</b> {destino.uso.toLowerCase()}.</p>
       <Tilde valor={opciones.mayusculas} cambiar={(mayusculas) => cambiarOpciones({ mayusculas })}>Marcar las reglas en MAYÚSCULAS</Tilde>
@@ -146,7 +157,7 @@ const DeMaterial = memo(function DeMaterial() {
       {material.avisos.map((a) => <p key={a} className="nota aviso">{a}</p>)}
       {abierto && (
         <Dialogo titulo="Lo que se envía a Claude" cerrar={() => setAbierto(false)}>
-          <p className="nota">Además de esto se envían tu pedido, los nombres de los archivos elegidos y los datos básicos del proyecto.</p>
+          <p className="nota">Además de esto se envían tu pedido, los datos básicos del proyecto y las consignas anteriores que ya calificaste. Si elegiste explorar el proyecto, el explorador lee por su cuenta lo que necesita y al final ves la lista.</p>
           <pre>{material.texto || 'Nada por ahora.'}</pre>
         </Dialogo>
       )}
@@ -160,7 +171,9 @@ function Acciones() {
   const conexion = usar((e) => e.conexion)
   const armando = usar((e) => e.armando)
   const esperandoChat = usar((e) => e.esperandoChat)
-  const { modeloGenerador, repasar } = usar((e) => e.ajustes)
+  const { modeloGenerador, modeloExplorador, modeloContraste, revision, explorar } = usar((e) => e.ajustes)
+  const recibe = usar((e) => e.borrador.opciones.modelo)
+  const hayProyecto = usar((e) => !!e.proyecto?.archivos.length)
   const modelos = usar((e) => e.modelos)
   const tokens = usar((e) => e.material?.tokens ?? 0)
   const [cambio, setCambio] = useState('')
@@ -168,24 +181,13 @@ function Acciones() {
   const conectado = conexion !== null && conexion.activo !== 'ninguno'
   const enPlan = conexion?.activo === 'cuenta' && conexion.claudeCode.plan
 
-  if (armando !== null) {
-    return (
-      <section className="acciones" aria-label="Armar la consigna">
-        <div className="trabajando" role="status">
-          <span className="trazo" aria-hidden />
-          <p>{armando ? `Claude está escribiendo (${formatoNumero(armando)} caracteres)` : 'Claude está leyendo tu material'}</p>
-          <button className="boton" onClick={() => void api.cancelar()}>Cancelar</button>
-        </div>
-      </section>
-    )
-  }
+  if (armando !== null) return <EquipoEnVivo />
   if (esperandoChat) {
     return (
       <section className="acciones puente" aria-label="Armar la consigna">
-        <p>El pedido ya está copiado. Pegalo en un chat nuevo de Claude, copiá la respuesta completa y volvé.</p>
+        <p>Ya está copiado. Pegalo en un chat nuevo de Claude, copiá la respuesta completa y volvé.</p>
         <div className="botones">
           <button className="boton principal" onClick={() => void pegarRespuesta()}>Pegar la respuesta</button>
-          <button className="boton" onClick={() => void copiarPedido()}>Copiar de nuevo</button>
           <button className="enlace" onClick={() => poner({ esperandoChat: false })}>Volver</button>
         </div>
       </section>
@@ -198,19 +200,28 @@ function Acciones() {
         <button className={conectado ? 'boton' : 'boton principal'} disabled={!hayPedido} onClick={() => void copiarPedido()}>Armar en mi chat de Claude</button>
         <button className="boton" disabled={!hayPedido} onClick={ordenarSinIA}>Ordenar sin IA</button>
       </div>
+      {conectado && (
+        <div className="revision-elegida">
+          <span>Revisión</span>
+          <Opcion<Revision> nombre="Cuánto se revisa" valor={revision} opciones={(Object.keys(REVISIONES) as Revision[]).map((r) => [r, REVISIONES[r].nombre] as const)} cambiar={(r) => void guardarAjustes({ revision: r })} />
+          <small>{REVISIONES[revision].detalle}</small>
+          {revision !== 'rapida' && hayProyecto && <Tilde valor={explorar} cambiar={(v) => void guardarAjustes({ explorar: v })} nota="Lee los archivos y chats de este proyecto que hagan falta. Al terminar ves cuáles.">Explorar el proyecto antes de escribir</Tilde>}
+        </div>
+      )}
       <p className="nota">
         {!hayPedido ? 'Primero contá qué necesitás.'
-          : conectado ? (enPlan ? 'Usa tu plan de Claude, sin costo aparte.' : `Costo estimado: ${formatoDolares(costo(generador, tokens + 3200, 3000) * (repasar ? 2 : 1))}.`)
+          : conectado ? (enPlan ? 'Usa tu plan de Claude, sin costo aparte.' : `Costo estimado: ${formatoDolares(costoEstimado({ nivel: revision, explorar: explorar && hayProyecto, tokens, generador, destino: buscarModelo(recibe, modelos), explorador: buscarModelo(modeloExplorador, modelos), contraste: buscarModelo(modeloContraste, modelos) }))}.`)
           : conexion === null ? 'Revisando la conexión con Claude…'
-          : <>Para armarla sin salir de la app, conectá tu cuenta de Claude. <button className="enlace" onClick={() => ir('ajustes')}>Conectar</button></>}
+          : <>Para que un equipo de agentes la arme y la revise acá mismo, conectá tu cuenta de Claude. <button className="enlace" onClick={() => ir('ajustes')}>Conectar</button></>}
       </p>
+      {armada && !conectado && <div className="botones"><button className="boton" onClick={() => void copiarRevision()}>Pedir otra opinión en mi chat</button></div>}
       {armada && conectado && (
         <form className="linea" onSubmit={async (e) => {
           e.preventDefault()
           if (await ajustar(cambio)) setCambio('')
         }}>
           <input className="campo" value={cambio} onChange={(e) => setCambio(e.target.value)} placeholder="Pedile un cambio: más corta, que contemple tablets…" aria-label="Qué cambiar de la consigna" />
-          <button className="boton">{cambio.trim() ? 'Ajustar' : 'Repasar'}</button>
+          <button className="boton">{cambio.trim() ? 'Ajustar' : 'Pedir otra opinión'}</button>
         </form>
       )}
       <DeMaterial />
@@ -264,6 +275,21 @@ const Seccion = memo(function Seccion({ s }: { s: SeccionId }) {
   )
 })
 
+function Versiones() {
+  const versiones = usar((e) => e.borrador.versiones)
+  if (!versiones?.length) return null
+  return (
+    <details className="versiones">
+      <summary>Versiones anteriores ({versiones.length})</summary>
+      <ul>
+        {versiones.map((v, i) => (
+          <li key={v.fecha}><span><b>{v.nombre}</b><small className="dos-renglones">{v.textos.objetivo || 'Sin objetivo'}</small></span><time>{formatoFecha(v.fecha)}</time><button className="enlace" onClick={() => volverA(i)}>Recuperar</button></li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export function Taller() {
   return (
     <main className="taller">
@@ -271,8 +297,10 @@ export function Taller() {
       <Estilos />
       <Acciones />
       <Preguntas />
+      <Informe />
       <section className="secciones">
         <h2>Secciones</h2>
+        <Versiones />
         {SECCIONES.map((s) => <Seccion key={s} s={s} />)}
       </section>
     </main>

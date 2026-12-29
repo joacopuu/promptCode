@@ -16,11 +16,11 @@ import { recortarChat } from '../src/main/material'
 
 const borrador = (cambios: Partial<Borrador> = {}): Borrador => ({
   id: 'x', pedido: '', notas: '', textos: textosVacios(), apagadas: [], archivos: [], chats: [], preguntas: [],
-  opciones: { modelo: 'claude-opus-5-6', estilos: [], idioma: 'es', formato: 'titulos', mayusculas: false, nuevos: 'libre' },
+  opciones: { modelo: 'claude-opus-5-6', estilos: [], idioma: 'es', formato: 'titulos', mayusculas: false, destino: 'code', nuevos: 'libre' },
   ...cambios
 })
 const proyecto: Proyecto = {
-  carpeta: 'C:/p', nombre: 'p', tecnologias: ['React'], comprobaciones: ['npm run test', 'npm run lint'], tieneClaudeMd: false, archivos: [], recortado: false
+  carpeta: 'C:/p', nombre: 'p', tecnologias: ['React'], comprobaciones: ['npm run test', 'npm run lint'], comandos: ['test', 'lint'], otros: [], tieneClaudeMd: false, archivos: [], recortado: false
 }
 
 describe('composición del prompt', () => {

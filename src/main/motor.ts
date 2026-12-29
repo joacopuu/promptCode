@@ -1,18 +1,6 @@
-import { z } from 'zod'
-import type { Ajustes, Conexion, Esfuerzo, Modelo, RespuestaIA } from '../shared/tipos'
+import type { z } from 'zod'
+import type { Ajustes, Conexion, Esfuerzo, Modelo } from '../shared/tipos'
 import type { Herramienta } from './herramientas'
-
-export const EsquemaConsigna = z.object({
-  objetivo: z.string(),
-  contexto: z.string(),
-  referencias: z.string(),
-  alcance: z.string(),
-  restricciones: z.string(),
-  enfoque: z.string(),
-  verificacion: z.string(),
-  entrega: z.string(),
-  preguntas: z.array(z.string())
-})
 
 export interface Consulta {
   modelo: Modelo
@@ -20,8 +8,8 @@ export interface Consulta {
   mensajes: { autor: 'usuario' | 'claude'; texto: string }[]
   esfuerzo: Esfuerzo
   senal: AbortSignal
-  /** Pide la respuesta repartida en las secciones de una consigna. */
-  enSecciones?: boolean
+  /** Pide la respuesta con esta forma exacta, en lugar de texto libre. */
+  esquema?: z.ZodObject
   herramientas?: Herramienta[]
   alEscribir?: (parte: string) => void
   alConsultar?: (que: string) => void
@@ -29,13 +17,21 @@ export interface Consulta {
 
 export interface Contestacion {
   texto: string
-  secciones?: RespuestaIA
+  /** La respuesta ya controlada contra el esquema, si se pidió uno. */
+  dato?: unknown
   costo: number
 }
 
-export function repartir(crudo: unknown): RespuestaIA {
-  const { preguntas, ...textos } = EsquemaConsigna.parse(crudo)
-  return { textos, preguntas: preguntas.map((p) => p.trim()).filter(Boolean).slice(0, 3) }
+/** La respuesta llegó cortada o con otra forma. Suele resolverse pidiéndola de nuevo. */
+export class Incompleta extends Error {
+  constructor() {
+    super('Claude devolvió una respuesta incompleta. Volvé a intentarlo.')
+  }
+}
+export function controlar(esquema: z.ZodObject, crudo: unknown): unknown {
+  const r = esquema.safeParse(crudo)
+  if (!r.success) throw new Incompleta()
+  return r.data
 }
 
 export function elegirMotor(a: Ajustes, c: Omit<Conexion, 'activo'>): Conexion['activo'] {
@@ -48,7 +44,14 @@ export function elegirMotor(a: Ajustes, c: Omit<Conexion, 'activo'>): Conexion['
 
 /** Los dos motores se cargan recién cuando hacen falta: la app abre más rápido y ocupa menos memoria. */
 export async function consultar(motor: Conexion['activo'], ruta: string, q: Consulta): Promise<Contestacion> {
-  if (motor === 'cuenta') return (await import('./claudeCode')).consultar(ruta, q)
-  if (motor === 'api') return (await import('./claudeApi')).consultar(q)
+  if (motor !== 'ninguno') {
+    const pedir = async (): Promise<Contestacion> => (motor === 'cuenta' ? (await import('./claudeCode')).consultar(ruta, q) : (await import('./claudeApi')).consultar(q))
+    try {
+      return await pedir()
+    } catch (e) {
+      if (!(e instanceof Incompleta) || q.senal.aborted) throw e
+      return pedir()
+    }
+  }
   throw new Error('Todavía no hay conexión con Claude. Conectá tu cuenta o agregá una clave en Ajustes.')
 }

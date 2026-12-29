@@ -23,8 +23,11 @@ La app tiene tres partes. El **proceso principal** lee archivos y habla con Clau
 | `estilos.ts` | Los 15 estilos, qué instrucciones agrega cada uno y cuáles se contradicen |
 | `modelos.ts` | Modelos, precios, ajustes por modelo y esfuerzo recomendado |
 | `tareas.ts` | Reconoce el tipo de trabajo, y trae sus guías y su forma de comprobarlo |
+| `ambitos.ts` | Los 14 tipos de proyecto: cómo se reconocen, qué contemplar y cómo comprobar el resultado |
+| `equipo.ts` | Qué hace cada agente, sus instrucciones y los niveles de revisión |
+| `filtros.ts` | Los controles exactos: archivos, comandos y datos inventados, repeticiones y relleno |
 | `prompt.ts` | Une las secciones en el texto final, y ordena un pedido sin IA |
-| `pedido.ts` | Las instrucciones que recibe Claude para armar, ajustar y asistir |
+| `pedido.ts` | Las instrucciones que recibe Claude para escribir, ajustar y asistir, y las versiones para pegar en un chat |
 | `revision.ts` | Los avisos de la hoja: qué falta y qué conviene cambiar |
 | `secretos.ts` | Reconoce y tapa claves y contraseñas |
 | `eventos.ts` | Qué se anota en la actividad local |
@@ -42,10 +45,12 @@ La app tiene tres partes. El **proceso principal** lee archivos y habla con Clau
 | `analisis.ts` | La revisión del proyecto sin IA |
 | `material.ts` | Reúne los archivos, chats y notas elegidos, con límites de tamaño |
 | `conexion.ts` | Encuentra Claude Code, mira si hay sesión y abre terminales |
+| `equipo.ts` | Coordina a los agentes: orden, rondas, fallas y cuándo terminar |
+| `documentos.ts` | Saca el texto de archivos de Word, Excel, PowerPoint y LibreOffice |
 | `motor.ts` | Elige si se usa la cuenta o la clave de API |
 | `claudeCode.ts` | Consultas a través de Claude Code |
 | `claudeApi.ts` | Consultas a través de la API, y explicación de sus errores |
-| `herramientas.ts` | Lo que puede consultar el asistente. Todo es de solo lectura. |
+| `herramientas.ts` | Lo que pueden consultar el asistente y el explorador. Todo es de solo lectura. |
 | `ejecuciones.ts` | Ejecuta consignas, maneja permisos y preguntas, y guarda el registro |
 | `actividad.ts` | Anota la actividad local y la resume |
 | `obsidian.ts` | Copia consignas y notas a la bóveda |
@@ -76,6 +81,7 @@ La app tiene tres partes. El **proceso principal** lee archivos y habla con Clau
 | `src/vistas/Armar.tsx` | Une las tres columnas de la vista principal |
 | `src/vistas/Fuentes.tsx` | Archivos, chats y notas para elegir |
 | `src/vistas/Taller.tsx` | Pedido, estilos, opciones y secciones |
+| `src/vistas/Informe.tsx` | El equipo trabajando en vivo y el informe de la revisión |
 | `src/vistas/Hoja.tsx` | El prompt final con sus resaltadores y avisos |
 | `src/vistas/Asistente.tsx` | La conversación |
 | `src/vistas/Ejecutar.tsx` | Las ejecuciones, sus permisos y preguntas |
@@ -90,6 +96,8 @@ La app tiene tres partes. El **proceso principal** lee archivos y habla con Clau
 | Archivo | Para qué sirve |
 |---|---|
 | `nucleo.test.ts` | Pruebas rápidas del núcleo |
+| `equipo.test.ts` | Pruebas de los filtros, los ámbitos, los documentos y el equipo de agentes |
+| `calidad.mjs` | Mide la calidad con Claude real: diez proyectos con trampas |
 | `simulador.mjs` | Proyecto de ejemplo y API de Claude simulada |
 | `app.e2e.mjs` | Recorre la app completa con la API simulada |
 | `cuenta.e2e.mjs` | Prueba el asistente y las ejecuciones con el programa Claude Code real |

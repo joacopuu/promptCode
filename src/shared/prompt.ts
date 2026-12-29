@@ -45,15 +45,27 @@ const NUEVOS = {
   }
 }
 
+/** En un chat no hay carpeta, comandos ni ramas: esas instrucciones se dejan afuera. */
+const SOLO_EN_CARPETA = /\b(?:tests?|captura|screenshots?|rama|branch|archivos?|files?|c[oó]digo|code|coding|programar|subagentes?|spec\.md|proyecto|project|codebase|publicar)\b/i
+export function lineasDeEstiloPara(b: Borrador, propios: Estilo[] = []): string[] {
+  const lineas = lineasDeEstilo(b.opciones.estilos, b.opciones.idioma, propios)
+  return b.opciones.destino === 'chat' ? lineas.filter((l) => !SOLO_EN_CARPETA.test(l)) : lineas
+}
+
 /** Líneas que la app suma a una sección por los archivos, estilos y modelo elegidos. */
 export function lineasAutomaticas(b: Borrador, seccion: SeccionId, { modelos = MODELOS, propios = [] }: Entorno = {}): string[] {
   const { idioma, estilos, modelo } = b.opciones
   const lineas: string[] = []
+  const enChat = b.opciones.destino === 'chat'
+  if (enChat) {
+    if (seccion === 'referencias') lineas.push(...b.archivos.filter((a) => !nombra(b.textos.referencias, a)).map((a) => (idioma === 'es' ? `Te adjunto ${a.split('/').pop()}.` : `I am attaching ${a.split('/').pop()}.`)))
+    return seccion === 'enfoque' ? lineasDeEstiloPara(b, propios) : lineas
+  }
   if (seccion === 'referencias') {
     lineas.push(...b.archivos.filter((a) => !nombra(b.textos.referencias, a)).map(mencion))
   }
   if (seccion === 'alcance' && b.opciones.nuevos !== 'libre') lineas.push(NUEVOS[b.opciones.nuevos][idioma])
-  if (seccion === 'enfoque') lineas.push(...lineasDeEstilo(estilos, idioma, propios))
+  if (seccion === 'enfoque') lineas.push(...lineasDeEstiloPara(b, propios))
   for (const ajuste of buscarModelo(modelo, modelos).ajustes) {
     if (ajuste.seccion !== seccion) continue
     if (ajuste.estilos && !ajuste.estilos.some((id) => estilos.some((e) => e.id === id))) continue

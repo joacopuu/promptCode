@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { Modelo } from '../shared/tipos'
 import { costo } from '../shared/modelos'
 import { leerClave } from './almacen'
-import { EsquemaConsigna, repartir, type Consulta, type Contestacion } from './motor'
+import { controlar, Incompleta, type Consulta, type Contestacion } from './motor'
 
 async function cliente(): Promise<Anthropic> {
   const apiKey = await leerClave()
@@ -21,13 +21,22 @@ const gasto = (modelo: Modelo, u: Anthropic.Beta.Messages.BetaUsage): number =>
 function exigirCompleta(m: { stop_reason: string | null }): void {
   if (m.stop_reason === 'refusal') throw new Error('Un filtro de seguridad de Claude rechazó el pedido. Probá quitando material o cambiando la redacción.')
   if (m.stop_reason === 'max_tokens') throw new Error('La respuesta quedó cortada. Probá con menos material.')
+  if (m.stop_reason === 'schema_enforcement_failed') throw new Incompleta()
+}
+
+function leerJson(m: Anthropic.Beta.Messages.BetaMessage): unknown {
+  try {
+    return JSON.parse(m.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''))
+  } catch {
+    throw new Incompleta()
+  }
 }
 
 export async function consultar(q: Consulta): Promise<Contestacion> {
   const c = await cliente()
   const comun = {
     model: q.modelo.id,
-    max_tokens: 32_000,
+    max_tokens: 64_000,
     system: q.sistema,
     messages: q.mensajes.map((m) => ({ role: m.autor === 'usuario' ? ('user' as const) : ('assistant' as const), content: m.texto })),
     cache_control: { type: 'ephemeral' as const },
@@ -35,16 +44,16 @@ export async function consultar(q: Consulta): Promise<Contestacion> {
     ...(q.modelo.id.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const })
   }
 
-  if (q.enSecciones) {
-    const flujo = c.beta.messages.stream(
-      { ...comun, output_config: { effort: q.esfuerzo, format: betaZodOutputFormat(EsquemaConsigna) } },
-      { signal: q.senal }
-    )
+  const salida = { effort: q.esfuerzo, ...(q.esquema && { format: betaZodOutputFormat(q.esquema) }) }
+  if (q.esquema && !q.herramientas?.length) {
+    const flujo = c.beta.messages.stream({ ...comun, output_config: salida }, { signal: q.senal })
     flujo.on('text', (t) => q.alEscribir?.(t))
-    const m = await flujo.finalMessage()
+    const m = await flujo.finalMessage().catch((e: unknown) => {
+      // Un JSON cortado hace fallar la lectura del SDK, que no es lo mismo que un error de la API.
+      throw e instanceof Anthropic.AnthropicError && !(e instanceof Anthropic.APIError) ? new Incompleta() : e
+    })
     exigirCompleta(m)
-    if (m.stop_reason !== 'end_turn' || !m.parsed_output) throw new Error('Claude devolvió una respuesta incompleta. Volvé a intentarlo.')
-    return { texto: '', secciones: repartir(m.parsed_output), costo: gasto(q.modelo, m.usage) }
+    return { texto: '', dato: controlar(q.esquema, leerJson(m)), costo: gasto(q.modelo, m.usage) }
   }
 
   const corredor = c.beta.messages.toolRunner(
@@ -54,7 +63,7 @@ export async function consultar(q: Consulta): Promise<Contestacion> {
       // Cada vuelta manda la conversación entera, para que el servidor no tenga que conservarla.
       thread: false,
       max_iterations: 14,
-      output_config: { effort: q.esfuerzo },
+      output_config: salida,
       tools: (q.herramientas ?? []).map((h) =>
         betaZodTool({
           name: h.nombre,
@@ -72,7 +81,7 @@ export async function consultar(q: Consulta): Promise<Contestacion> {
   )
   let texto = ''
   let total = 0
-  let ultimo: string | null = null
+  let ultimo: Anthropic.Beta.Messages.BetaMessage | null = null
   for await (const flujo of corredor) {
     let nuevo = true
     flujo.on('text', (t) => {
@@ -84,9 +93,13 @@ export async function consultar(q: Consulta): Promise<Contestacion> {
     const m = await flujo.finalMessage()
     exigirCompleta(m)
     total += gasto(q.modelo, m.usage)
-    ultimo = m.stop_reason
+    ultimo = m
   }
-  if (ultimo === 'tool_use') texto += `${texto ? '\n\n' : ''}Llegué al máximo de consultas antes de terminar. Preguntame algo más puntual para seguir.`
+  if (q.esquema) {
+    if (!ultimo || ultimo.stop_reason === 'tool_use') throw new Incompleta()
+    return { texto: '', dato: controlar(q.esquema, leerJson(ultimo)), costo: total }
+  }
+  if (ultimo?.stop_reason === 'tool_use') texto += `${texto ? '\n\n' : ''}Llegué al máximo de consultas antes de terminar. Preguntame algo más puntual para seguir.`
   if (!texto.trim()) throw new Error('Claude no devolvió texto. Volvé a intentarlo.')
   return { texto, costo: total }
 }

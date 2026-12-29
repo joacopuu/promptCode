@@ -15,6 +15,32 @@ export const RESPUESTA = {
   preguntas: ['¿Querés avisarle a la barbería por correo cuando alguien cancela?']
 }
 
+/** Qué agente está llamando, según sus instrucciones. */
+export function rolDe(c) {
+  const s = JSON.stringify(c.system ?? '')
+  if (s.includes('Investigás una carpeta')) return 'explorador'
+  if (s.includes('Das una segunda opinión')) return 'lectura'
+  if (s.includes('Das una tercera opinión')) return 'contraste'
+  if (s.includes('Sos el asistente de Consigna')) return 'asistente'
+  if (!s.includes('Escribís prompts')) return 'otro'
+  const m = JSON.stringify(c.messages)
+  return m.includes('<objeciones>') ? 'editor' : m.includes('<version_a>') ? 'fusion' : m.includes('<consigna_actual>') ? 'ajuste' : 'redactor'
+}
+/** Un equipo que encuentra un problema, lo corrige y después aprueba. */
+export function crearEquipo() {
+  return (c) => {
+    const rol = rolDe(c)
+    const corregida = JSON.stringify(c.messages).includes('vuelve a quedar disponible')
+    if (rol === 'explorador') return { resumen: 'La pantalla de turnos ya existe.', hechos: [{ dato: 'La lista de turnos se arma en una sola pantalla.', fuente: 'src/paginas/Turnos.tsx' }, { dato: 'Se decidió permitir cancelar hasta 2 horas antes.', fuente: 'chat anterior' }, { dato: 'Dato con fuente falsa.', fuente: 'src/no-existe.ts' }], archivos: ['src/paginas/Turnos.tsx', 'src/fechas.ts'], riesgos: ['Que se cancele un turno que ya empezó.'] }
+    if (rol === 'lectura') return corregida ? { entendio: 'Agregaría en la pantalla de turnos un botón para cancelar, disponible hasta 2 horas antes, y lo demostraría con dos tests.', objeciones: [] }
+      : { entendio: 'Agregaría un botón para cancelar turnos.', objeciones: [{ gravedad: 'grave', seccion: 'alcance', problema: 'No dice qué pasa con el turno cancelado: si se borra o queda libre para otra persona.', propuesta: 'Aclarar que el horario vuelve a quedar disponible.' }] }
+    if (rol === 'contraste') return { entendio: 'Respeta el pedido.', objeciones: corregida ? [] : [{ gravedad: 'media', seccion: 'general', problema: 'Pide avisar por correo y no estaba en el pedido.', propuesta: 'Quitarlo.' }] }
+    if (rol === 'editor') return { ...RESPUESTA, alcance: 'Incluye la cancelación y su confirmación. El horario cancelado vuelve a quedar disponible. Queda afuera reprogramar turnos.', decisiones: [{ numero: 1, aplicada: true, motivo: 'Cambiaba lo que se iba a construir.' }, { numero: 2, aplicada: false, motivo: 'El correo está como pregunta, no como parte del trabajo.' }] }
+    if (rol === 'ajuste') return { ...RESPUESTA, objetivo: 'Versión ajustada.', preguntas: [] }
+    return RESPUESTA
+  }
+}
+
 export function crearDatos() {
   const base = mkdtempSync(path.join(tmpdir(), 'consigna-e2e-'))
   const proyecto = path.join(base, 'turnos-barberia')
@@ -23,6 +49,7 @@ export function crearDatos() {
   writeFileSync(path.join(proyecto, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', lint: 'eslint .' }, dependencies: { react: '19', '@supabase/supabase-js': '2' } }))
   for (const f of ['src/paginas/Turnos.tsx', 'src/paginas/Perfil.tsx', 'src/api.ts', 'src/fechas.ts', 'src/lista.ts', 'README.md']) writeFileSync(path.join(proyecto, f), `// ${f}\nexport const x = 1\n`)
   writeFileSync(path.join(proyecto, 'src/config.ts'), 'export const API_KEY = "supersecreta12345"\ntry { x() } catch (e) {}\n')
+  writeFileSync(path.join(proyecto, 'informe.docx'), Buffer.from('UEsDBBQAAAAIANsjnV3Zw4TaNwAAAEYAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKbdKyU8uzU3NK7GzKbcqABEldp55aflFuakKKakKOYkKSYlFSalFh9cm2uiDJEFkAZiE6wQAUEsBAhQAFAAAAAgA2yOdXdnDhNo3AAAARgAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAABAAEAPwAAAGYAAAAAAA==', 'base64'))
   writeFileSync(path.join(proyecto, '.env'), 'CLAVE=nadie-debe-leer-esto\n')
   const sesion = (cwd, mensajes) => {
     const id = randomUUID(), dir = path.join(claude, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))

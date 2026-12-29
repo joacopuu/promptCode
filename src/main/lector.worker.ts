@@ -9,6 +9,8 @@ import path from 'node:path'
 import type { ArchivoProyecto, Chat, Hallado, MensajeChat } from '../shared/tipos'
 import { ocultarSecretos } from '../shared/secretos'
 import { analizar } from './analisis'
+import { esDocumento } from './documentos'
+import { leerTexto } from './proyecto'
 import { comoChat, leerChat, ordenar, perteneceA, sesiones } from './chats'
 
 const VERSION = 1
@@ -130,7 +132,7 @@ const metodos = {
     const salida: { ruta: string; linea: number; texto: string }[] = []
     for (const a of archivos) {
       if (a.tamano > 1_000_000) continue
-      const contenido = await fs.readFile(path.join(carpeta, a.ruta), 'utf8').catch(() => '')
+      const contenido = await (esDocumento(a.ruta) ? leerTexto(carpeta, a.ruta, 400_000).then((r) => r.texto) : fs.readFile(path.join(carpeta, a.ruta), 'utf8')).catch(() => '')
       if (!contenido.toLowerCase().includes(buscado) || contenido.slice(0, 2000).includes('\0')) continue
       let enEste = 0
       for (const [i, l] of contenido.split('\n').entries()) {

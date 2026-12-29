@@ -1,7 +1,7 @@
 {
   "name": "consigna",
   "productName": "Consigna",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Arma prompts para Claude Code a partir de tu proyecto y tus chats",
   "author": "joacopuu",
   "private": true,
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "empaquetar": "electron-vite build && electron-builder --win",
+    "calidad": "node tests/calidad.mjs",
     "test:completo": "node tests/app.e2e.mjs && node tests/cuenta.e2e.mjs && node tests/estres.e2e.mjs"
   },
   "devDependencies": {

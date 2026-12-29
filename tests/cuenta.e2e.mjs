@@ -3,17 +3,21 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { abridor, crearApi, crearDatos, foto, paso, RESPUESTA, resultadosDe } from './simulador.mjs'
+import { abridor, crearApi, crearDatos, crearEquipo, foto, paso, resultadosDe, rolDe } from './simulador.mjs'
 
 const claude = process.env.CLAUDE_EXE ?? path.resolve('node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe')
 const datos = crearDatos()
 const nombres = (c) => (c.tools ?? []).map((t) => t.name)
 let colgar = false
+const equipo = crearEquipo()
 const api = await crearApi((c) => {
   if (colgar) return Object.assign([], { colgar: true })
   const n = nombres(c)
   const previas = resultadosDe(c).length
-  if (n.includes('StructuredOutput')) return previas ? [{ type: 'text', text: 'Listo.' }] : [{ type: 'tool_use', name: 'StructuredOutput', input: RESPUESTA }]
+  if (n.includes('StructuredOutput')) {
+    if (rolDe(c) === 'explorador' && !previas) return [{ type: 'tool_use', name: 'mcp__consigna__leer_archivo', input: { ruta: 'src/paginas/Turnos.tsx' } }]
+    return previas > (rolDe(c) === 'explorador' ? 1 : 0) ? [{ type: 'text', text: 'Listo.' }] : [{ type: 'tool_use', name: 'StructuredOutput', input: equipo(c) }]
+  }
   if (n.some((x) => x.startsWith('mcp__consigna__'))) {
     return previas ? [{ type: 'text', text: 'Tu proyecto tiene varios archivos.' }] : [{ type: 'tool_use', name: 'mcp__consigna__ver_proyecto', input: { filtro: '' } }]
   }
@@ -37,7 +41,9 @@ try {
     await v.getByRole('button', { name: 'Abrir carpeta' }).click()
     await v.locator('#pedido').fill('Quiero que los clientes cancelen turnos')
     await v.getByRole('button', { name: 'Armar con Opus 5.6' }).click({ timeout: 20000 })
-    await v.locator('.tramo', { hasText: 'Permitir que cada cliente' }).waitFor({ timeout: 40000 })
+    await v.locator('.tramo', { hasText: 'Permitir que cada cliente' }).waitFor({ timeout: 60000 })
+    await v.getByText('se corrigieron').first().waitFor()
+    assert.deepEqual([...new Set(api.pedidos.map((p) => rolDe(p.cuerpo)))].filter((r) => r !== 'otro').sort(), ['contraste', 'editor', 'explorador', 'lectura', 'redactor'])
     const c = api.pedidos.find((p) => nombres(p.cuerpo).includes('StructuredOutput')).cuerpo
     assert.deepEqual(nombres(c).filter((n) => /Bash|Write|Edit|Read/.test(n)), [], 'armar no debe tener acceso a la computadora')
   })

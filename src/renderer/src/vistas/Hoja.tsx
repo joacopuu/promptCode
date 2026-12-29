@@ -6,6 +6,7 @@ import { revisar } from '../../../shared/revision'
 import { cambiar, copiar, copiarConsigna, guardarConsigna, pedirEjecucion } from '../acciones'
 import { formatoNumero, plural, sinMovimiento } from '../comun'
 import { poner, usar, ver } from '../estado'
+import { veredicto } from './Informe'
 
 const irA = (s: SeccionId): void => {
   const campo = document.getElementById(`s-${s}`)
@@ -31,6 +32,7 @@ export function Hoja() {
   const modelos = usar((e) => e.modelos)
   const propios = usar((e) => e.ajustes.estilosPropios)
   const recien = usar((e) => e.recien)
+  const trabajando = usar((e) => e.armando !== null)
   const [recorrido, setRecorrido] = useState(false)
   const { tramos, texto, observaciones, ordenes } = useMemo(() => {
     const entorno = { modelos, propios }
@@ -50,12 +52,14 @@ export function Hoja() {
     return () => clearTimeout(t)
   }, [recien])
 
+  const enChat = b.opciones.destino === 'chat'
+  const revisada = b.informe && JSON.stringify(b.textos) === b.informe.sobre ? b.informe : null
   const sinEmpezar = !b.pedido.trim() && Object.values(b.textos).every((t) => !t.trim())
   return (
     <section className="hoja" aria-label="Consigna final">
       <div className="antes">
-        <span>Antes de pegarla:</span>
-        {ordenes.map((o) => <button key={o} onClick={() => void copiar(o, `Se copió ${o}`)} title="Copiar para escribirlo en Claude Code">{o}</button>)}
+        <span>{enChat ? 'Para pegar en un chat de Claude' : 'Antes de pegarla:'}</span>
+        {!enChat && ordenes.map((o) => <button key={o} onClick={() => void copiar(o, `Se copió ${o}`)} title="Copiar para escribirlo en Claude Code">{o}</button>)}
       </div>
       <div className={`texto${recorrido ? ' recorrido' : ''}`} key={recien}>
         {tramos.length && !sinEmpezar ? tramos.map((t, i) => {
@@ -64,7 +68,7 @@ export function Hoja() {
         }) : <p className="vacia">Acá se va escribiendo tu consigna. Cada color muestra de qué sección sale cada parte.</p>}
       </div>
       <footer>
-        {sinEmpezar ? null : observaciones.length > 0 ? (
+        {sinEmpezar ? null : trabajando ? <p className="completa">El equipo la está preparando. Aparece acá cuando esté lista.</p> : observaciones.length > 0 ? (
           <ul className="revision" aria-label="Revisión">
             {observaciones.map((o) => (
               <li key={o.id} className={o.nivel}>
@@ -79,10 +83,11 @@ export function Hoja() {
               </li>
             ))}
           </ul>
-        ) : <p className="completa">Tiene objetivo y una forma de comprobar el resultado. Lista para usar.</p>}
+        ) : !revisada && <p className="completa">Tiene objetivo y una forma de comprobar el resultado. Lista para usar.</p>}
+        {!sinEmpezar && !trabajando && revisada && <p className={revisada.estado === 'dudas' || revisada.estado === 'cortada' ? 'completa aviso' : 'completa'}>{veredicto(revisada)} <button className="enlace" onClick={() => document.querySelector('.informe')?.scrollIntoView({ block: 'start', behavior: sinMovimiento() ? 'auto' : 'smooth' })}>Ver la revisión</button></p>}
         <div className="botones">
           <button className="boton principal" disabled={!texto || sinEmpezar} onClick={() => void copiarConsigna()}>Copiar</button>
-          <button className="boton" disabled={!texto || sinEmpezar} onClick={pedirEjecucion}>Ejecutar</button>
+          {!enChat && <button className="boton" disabled={!texto || sinEmpezar} onClick={pedirEjecucion}>Ejecutar</button>}
           <button className="boton" disabled={!texto || sinEmpezar} onClick={() => void guardarConsigna()}>Guardar</button>
         </div>
         {!sinEmpezar && <p className="nota">{plural(texto ? texto.split(/\s+/).length : 0, 'palabra', 'palabras')}, unos {formatoNumero(estimarTokens(texto))} tokens</p>}

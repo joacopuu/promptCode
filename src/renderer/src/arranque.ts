@@ -7,7 +7,7 @@ export async function iniciar(): Promise<void> {
   const i = await pedir(api.iniciar())
   poner({
     ajustes: i.ajustes, modelos: i.modelos, avisoModelos: i.avisoModelos, version: i.version, obsidian: i.obsidian, conexion: null, proyecto: null, chats: null, material: null,
-    vista: 'armar', foco: null, armando: null, recien: 0, esperandoChat: false, charla: [], escribiendo: null, ejecuciones: [], ejecucion: null, aviso: null,
+    vista: 'armar', foco: null, armando: null, equipo: [], recien: 0, esperandoChat: false, charla: [], escribiendo: null, ejecuciones: [], ejecucion: null, aviso: null,
     paleta: false, fuentes: false, lanzar: false, borrador: i.borrador?.borrador ?? borradorNuevo(i.ajustes.opciones)
   })
   vigilar()
@@ -19,6 +19,7 @@ export async function iniciar(): Promise<void> {
 
 function vigilar(): void {
   api.escuchar('avance', (n) => ver().armando !== null && poner({ armando: n }))
+  api.escuchar('equipo', (equipo) => ver().armando !== null && poner({ equipo }))
   let texto = ''
   let consultas: string[] = []
   let cuadro = 0

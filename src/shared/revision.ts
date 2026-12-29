@@ -3,6 +3,7 @@ import { choquesEntre } from './estilos'
 import { textoFinal, type Entorno } from './prompt'
 import { verificacionSugerida } from './tareas'
 import { ocultarSecretos } from './secretos'
+import { comandosInexistentes, RELLENO as FRASES_VIEJAS, rutasInexistentes } from './filtros'
 
 export interface Observacion {
   id: string
@@ -13,8 +14,6 @@ export interface Observacion {
   arreglo?: { seccion: SeccionId; texto: string }
 }
 
-const FRASES_VIEJAS =
-  /(paso a paso|piens[ae] (?:bien|mucho)|pens[aá] (?:bien|mucho)|s[eé] exhaustiv\w*|no seas (?:vag|perezos)\w*|think (?:step by step|hard(?:er)?)|be thorough|don['’]t be lazy)/i
 const ABSOLUTAS = /\b(nunca|jam[aá]s|siempre|never|always)\b/i
 
 export function revisar(b: Borrador, proyecto: Proyecto | null, entorno: Entorno = {}): Observacion[] {
@@ -40,7 +39,7 @@ export function revisar(b: Borrador, proyecto: Proyecto | null, entorno: Entorno
   for (const [i, choque] of choquesEntre(b.opciones.estilos).entries()) {
     obs.push({ id: `choque-${i}`, nivel: 'falta', seccion: 'enfoque', texto: choque })
   }
-  if (activa('restricciones') && ABSOLUTAS.test(b.textos.restricciones)) {
+  if (b.opciones.destino !== 'chat' && activa('restricciones') && ABSOLUTAS.test(b.textos.restricciones)) {
     obs.push({
       id: 'absolutas',
       nivel: 'mejora',
@@ -55,6 +54,11 @@ export function revisar(b: Borrador, proyecto: Proyecto | null, entorno: Entorno
   if (b.textos.verificacion.trim() && /^(?:prob[aá]|verific[aá]|revis[aá])\w*(?: (?:que|todo|el c[oó]digo|si))?(?: (?:ande|funcione|est[eé]) ?(?:bien|todo)?)?[.!]?$/i.test(b.textos.verificacion.trim())) {
     obs.push({ id: 'verificacion-vaga', nivel: 'mejora', seccion: 'verificacion', texto: 'La verificación es muy general. Decí qué ejecutar y qué resultado cuenta como correcto.' })
   }
+  const enChat = b.opciones.destino === 'chat'
+  const [ruta] = enChat ? [] : rutasInexistentes(propio, proyecto)
+  if (ruta) obs.push({ id: 'ruta', nivel: 'falta', texto: `@${ruta} no existe en el proyecto. Revisá la ruta.` })
+  const [comando] = comandosInexistentes(propio, proyecto)
+  if (comando) obs.push({ id: 'comando', nivel: 'falta', texto: `Este proyecto no tiene el comando "${comando}".` })
   const vieja = propio.match(FRASES_VIEJAS)
   if (vieja) {
     obs.push({ id: 'frase-vieja', nivel: 'mejora', texto: `"${vieja[0]}" ya no hace falta. La profundidad se regula con el nivel de esfuerzo.` })

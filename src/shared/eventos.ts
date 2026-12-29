@@ -14,7 +14,7 @@ export const EVENTOS = {
 } as const
 
 export interface DatosEvento {
-  'consigna.armada': { modelo: string; via: 'cuenta' | 'api' | 'chat'; costo: number; ms: number }
+  'consigna.armada': { modelo: string; via: 'cuenta' | 'api' | 'chat'; costo: number; ms: number; revision: string; estado: string }
   'consigna.ajustada': { modelo: string; via: 'cuenta' | 'api'; costo: number }
   'consigna.ordenada': Record<string, never>
   'consigna.copiada': Record<string, never>

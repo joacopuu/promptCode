@@ -24,13 +24,17 @@ export const AJUSTES_INICIALES: Ajustes = {
   modeloGenerador: 'claude-opus-5-6',
   modeloAsistente: 'claude-haiku-5-5',
   esfuerzoGenerador: 'medium',
-  repasar: false,
+  revision: 'completa',
+  explorar: true,
+  modeloExplorador: 'claude-sonnet-5-6',
+  modeloContraste: 'claude-sonnet-5-6',
   opciones: {
     modelo: 'claude-opus-5-6',
     estilos: [{ id: 'ambicioso', intensidad: 2 }],
     idioma: 'es',
     formato: 'titulos',
     mayusculas: false,
+    destino: 'code',
     nuevos: 'libre'
   },
   guardarEnProyecto: true,
@@ -125,6 +129,8 @@ export function completar(g: Partial<Ajustes> | null): Ajustes {
   a.recientes = a.recientes.filter((r) => typeof r === 'string')
   a.confiables = a.confiables.filter((r) => typeof r === 'string')
   a.escala = Math.min(150, Math.max(80, Math.round(a.escala) || 100))
+  if (!['rapida', 'completa', 'maxima'].includes(a.revision)) a.revision = 'completa'
+  if (a.opciones.destino !== 'chat') a.opciones.destino = 'code'
   a.limiteGasto = Math.max(0, a.limiteGasto || 0)
   a.carpetaProyecto = nombreDeCarpeta(a.carpetaProyecto.trim())
   return a
@@ -324,7 +330,7 @@ export async function guardarConsigna(
     modelo: borrador.opciones.modelo,
     estilos: borrador.opciones.estilos.map((e) => e.id),
     resultado: 'sin-probar',
-    borrador,
+    borrador: { ...borrador, versiones: undefined },
     prompt
   }
   if (carpeta && a.guardarEnProyecto) {
@@ -345,10 +351,15 @@ export async function guardarConsigna(
   return c
 }
 
-export async function calificar(carpeta: string, id: string, resultado: Resultado): Promise<void> {
+export async function calificar(carpeta: string, id: string, resultado: Resultado, comentario?: string): Promise<void> {
   let cambiada: ConsignaGuardada | undefined
-  await cambiarHistorial(carpeta, (h) => h.map((c) => (c.id === id ? (cambiada = { ...c, resultado }) : c)))
-  if (!cambiada?.archivo) return
+  let mismo = false
+  await cambiarHistorial(carpeta, (h) => h.map((c) => {
+    if (c.id !== id) return c
+    mismo = c.resultado === resultado
+    return (cambiada = { ...c, resultado, ...(comentario !== undefined && { comentario: comentario.trim().slice(0, 1000) }) })
+  }))
+  if (!cambiada?.archivo || mismo) return
   // Solo se toca la línea del resultado: si editaste el archivo a mano, tus cambios quedan.
   const actual = await fs.readFile(cambiada.archivo, 'utf8').catch(() => null)
   if (actual === null) return

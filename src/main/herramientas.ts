@@ -18,8 +18,8 @@ const definir = <S extends z.ZodRawShape>(h: Herramienta<S>): Herramienta => h a
 
 const fecha = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 
-/** Todas son de solo lectura. El asistente no puede modificar nada. */
-export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes): Herramienta[] {
+/** Todas son de solo lectura: nadie que las use puede modificar nada. Con "soloProyecto", los chats de otras carpetas quedan afuera. */
+export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes, soloProyecto = false): Herramienta[] {
   const cuidar = (t: string): string => (a.ocultarSecretos ? ocultarSecretos(t).texto : t)
   const exigir = (): Proyecto => {
     if (!proyecto) throw new Error('No hay ningún proyecto abierto. Pedile a la persona que abra una carpeta.')
@@ -40,13 +40,14 @@ export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes):
           `Comandos de comprobación: ${p.comprobaciones.join(', ') || 'ninguno'}`,
           p.rama ? `Git: rama ${p.rama}, ${p.sinGuardar} archivos con cambios sin confirmar` : 'Git: no se usa o no se pudo leer',
           `Archivos (${Math.min(lista.length, 400)} de ${lista.length}):`,
-          ...lista.slice(0, 400).map((x) => `${x.ruta} (${x.tamano})`)
+          ...lista.slice(0, 400).map((x) => `${x.ruta} (${x.tamano})`),
+          ...(p.otros.length ? [`Otros archivos que existen y no se pueden leer desde acá (${p.otros.length}):`, ...p.otros.filter((x) => x.toLowerCase().includes(filtro.toLowerCase())).slice(0, 80)] : [])
         ].join('\n')
       }
     }),
     definir({
       nombre: 'leer_archivo',
-      descripcion: 'Lee un archivo de texto del proyecto, hasta 30.000 caracteres. Usá la ruta exacta que devuelve ver_proyecto.',
+      descripcion: 'Lee un archivo del proyecto, hasta 30.000 caracteres. Sirve para texto, código y documentos de Word, Excel, PowerPoint y LibreOffice. Usá la ruta exacta que devuelve ver_proyecto.',
       esquema: { ruta: z.string().describe('Ruta relativa al proyecto, por ejemplo src/app.ts') },
       aviso: ({ ruta }) => `Leyó ${ruta}`,
       ejecutar: async ({ ruta }) => {
@@ -74,7 +75,7 @@ export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes):
       },
       aviso: ({ texto }) => (texto ? `Buscó "${texto}" en los chats` : 'Miró los chats recientes'),
       ejecutar: async ({ texto, solo_este_proyecto }) => {
-        const carpeta = solo_este_proyecto ? (proyecto?.carpeta ?? null) : null
+        const carpeta = solo_este_proyecto || soloProyecto ? (proyecto?.carpeta ?? null) : null
         if (!texto.trim()) {
           const l = (await lector('listarChats', carpeta, a.indexarChats)).filter((c) => !carpeta || c.delProyecto).slice(0, 25)
           return l.length ? l.map((c) => `${c.id} | ${fecha(c.fecha)} | ${cuidar(c.titulo)}`).join('\n') : 'No hay chats.'
@@ -91,7 +92,7 @@ export function herramientasDelAsistente(proyecto: Proyecto | null, a: Ajustes):
       esquema: { id: z.string().describe('Identificador que devuelve buscar_en_chats') },
       aviso: () => 'Leyó un chat anterior',
       ejecutar: async ({ id }) => {
-        const chat = (await lector('listarChats', null, a.indexarChats)).find((c) => c.id === id)
+        const chat = (await lector('listarChats', proyecto?.carpeta ?? null, a.indexarChats)).find((c) => c.id === id && (!soloProyecto || c.delProyecto))
         if (!chat) throw new Error('No existe un chat con ese identificador.')
         return `${cuidar(chat.titulo)}\n\n${cuidar(recortarChat(await lector('leerChat', id, chat.carpeta), 40_000).texto)}`
       }

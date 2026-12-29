@@ -29,6 +29,12 @@ export default function Guardadas() {
     poner(c.id, c.resultado)
     avisar(x.error)
   }
+  const comentar = async (c: ConsignaGuardada, comentario: string): Promise<void> => {
+    if (comentario.trim() === (c.comentario ?? '')) return
+    setLista((l) => l?.map((x) => (x.id === c.id ? { ...x, comentario: comentario.trim() } : x)) ?? null)
+    const x = await api.calificar(c.carpeta, c.id, c.resultado, comentario)
+    avisar(x.ok ? 'Anotado. Se tiene en cuenta en las próximas consignas de este proyecto.' : x.error)
+  }
   const visibles = lista?.filter((c) => `${c.titulo} ${c.prompt}`.toLowerCase().includes(filtro.trim().toLowerCase()))
   return (
     <main className="pagina">
@@ -39,7 +45,7 @@ export default function Guardadas() {
       {lista && lista.length > 4 && <input className="campo" type="search" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Filtrar" aria-label="Filtrar consignas" />}
       {lista?.length === 0 && (
         <>
-          <p className="vacia">Todavía no guardaste ninguna. Armá una consigna y tocá Guardar en la hoja. Después marcá si funcionó, así sabés qué estilos te rinden más.</p>
+          <p className="vacia">Todavía no guardaste ninguna. Armá una consigna y tocá Guardar en la hoja. Después marcá si funcionó, y la app aprende para las próximas.</p>
           <button className="boton principal" onClick={() => ir('armar')}>Ir a armar</button>
         </>
       )}
@@ -59,6 +65,10 @@ export default function Guardadas() {
               {c.archivo && <button className="enlace" onClick={() => void intentar(() => pedir(api.mostrarArchivo(c.archivo)))}>Mostrar archivo</button>}
               <button className="enlace" onClick={() => setBorrar(c)}>Borrar</button>
             </div>
+            {c.resultado !== 'sin-probar' && (
+              <input className="campo" key={c.resultado} defaultValue={c.comentario} maxLength={600} aria-label={`Comentario sobre ${c.titulo}`} placeholder={c.resultado === 'funciono' ? '¿Qué ayudó a que saliera bien?' : '¿Qué faltó o salió mal?'}
+                onBlur={(e) => void comentar(c, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+            )}
           </li>
         ))}
       </ul>

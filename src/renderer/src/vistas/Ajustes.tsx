@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { Ajustes as TAjustes, Conexion, Esfuerzo, Estilo, PermisosEjecucion } from '../../../shared/tipos'
+import type { Ajustes as TAjustes, Conexion, Esfuerzo, Estilo, PermisosEjecucion, Revision } from '../../../shared/tipos'
+import { REVISIONES } from '../../../shared/equipo'
 import { avisar, conectarCuenta, guardarAjustes, intentar, revisarConexion } from '../acciones'
 import { api, nombreDe, Opcion, pedir, Tilde } from '../comun'
 import { poner, usar, ver } from '../estado'
@@ -118,7 +119,18 @@ export default function Ajustes() {
             <select className="campo" value={a.modeloGenerador} onChange={(e) => g({ modeloGenerador: e.target.value })}>{modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
           </label>
           <div className="fila-ajuste">Cuánto lo piensa<Opcion nombre="Cuánto lo piensa" valor={a.esfuerzoGenerador} opciones={ESFUERZOS} cambiar={(esfuerzoGenerador) => g({ esfuerzoGenerador })} /></div>
-          <Tilde valor={a.repasar} cambiar={(repasar) => g({ repasar })} nota="Claude relee la consigna y la mejora antes de mostrarla. Tarda y gasta el doble.">Repasar cada consigna</Tilde>
+          <h3>El equipo que la revisa</h3>
+          <div className="fila-ajuste">Revisión<Opcion<Revision> nombre="Cuánto se revisa" valor={a.revision} opciones={(Object.keys(REVISIONES) as Revision[]).map((r) => [r, REVISIONES[r].nombre] as const)} cambiar={(revision) => g({ revision })} /></div>
+          <p className="nota">{REVISIONES[a.revision].detalle} Cuanto más se revisa, más tarda y más usa de tu plan o tu saldo.</p>
+          <Tilde valor={a.explorar} cambiar={(explorar) => g({ explorar })} nota="Un agente de solo lectura busca en los archivos y chats lo que importa para tu pedido. No se usa en la revisión rápida.">Explorar el proyecto antes de escribir</Tilde>
+          <label className="fila-ajuste">Modelo que explora
+            <select className="campo" value={a.modeloExplorador} onChange={(e) => g({ modeloExplorador: e.target.value })}>{modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
+          </label>
+          <label className="fila-ajuste">Modelo que da la tercera opinión
+            <select className="campo" value={a.modeloContraste} onChange={(e) => g({ modeloContraste: e.target.value })}>{modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
+          </label>
+          <p className="nota">La segunda opinión la da el mismo modelo que va a recibir la consigna, para saber si la entiende. Conviene que la tercera la dé uno distinto del que escribe.</p>
+          <h3>El asistente</h3>
           <label className="fila-ajuste">Modelo del asistente
             <select className="campo" value={a.modeloAsistente} onChange={(e) => g({ modeloAsistente: e.target.value })}>{modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
           </label>

@@ -4,14 +4,16 @@ import { enableCompileCache } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Api, Avisos } from '../shared/api'
+import { textoFinal } from '../shared/prompt'
 import type { Ajustes, Borrador, Conexion, Esfuerzo, MensajeAsistente, Proyecto } from '../shared/tipos'
-import { armarPedido, armarRepaso, pedidoParaChat, SISTEMA, SISTEMA_ASISTENTE } from '../shared/pedido'
+import { armarPedido, pedidoParaChat, revisionParaChat, SISTEMA_ASISTENTE, type Investigacion } from '../shared/pedido'
 import { buscarModelo, estimarTokens } from '../shared/modelos'
 import { ocultarSecretos } from '../shared/secretos'
 import * as actividad from './actividad'
 import * as almacen from './almacen'
 import { abrirEnTerminal, conexion, iniciarSesion } from './conexion'
 import * as ejecuciones from './ejecuciones'
+import { trabajar, type Encargo } from './equipo'
 import { herramientasDelAsistente } from './herramientas'
 import { lector } from './lector'
 import { reunirMaterial, type FuenteDeChats } from './material'
@@ -42,6 +44,7 @@ app.commandLine.appendSwitch('renderer-process-limit', '1')
 
 let ventana: BrowserWindow | null = null
 let armando: AbortController | null = null
+let conformar: AbortController | null = null
 let charlando: AbortController | null = null
 let cerrando = false
 let ventanaLista = (): void => {}
@@ -81,10 +84,21 @@ const fuente = (a: Ajustes): FuenteDeChats => ({
   leer: (id, carpeta) => lector('leerChat', id, carpeta)
 })
 
+/** Consignas anteriores de este proyecto que ya se probaron: enseñan qué funciona acá. */
+async function experienciaDe(carpeta: string | null, a: Ajustes): Promise<string> {
+  if (!carpeta) return ''
+  const probadas = (await almacen.leerHistorial(carpeta)).filter((c) => c.resultado !== 'sin-probar')
+  const bien = probadas.filter((c) => c.resultado === 'funciono').slice(0, 2)
+  const mal = probadas.filter((c) => c.resultado !== 'funciono').slice(0, 3)
+  const contar = (c: (typeof probadas)[number], como: string): string => `${como}${c.comentario ? ` Según la persona: ${c.comentario}` : ''}\n${c.prompt.slice(0, 1200)}${c.prompt.length > 1200 ? ' [...]' : ''}`
+  const texto = [...bien.map((c) => contar(c, 'Funcionó.')), ...mal.map((c) => contar(c, c.resultado === 'a-medias' ? 'Funcionó a medias.' : 'No funcionó.'))].join('\n\n---\n\n')
+  return a.ocultarSecretos ? ocultarSecretos(texto).texto : texto
+}
+
 async function preparar(b: Borrador, carpeta: string | null) {
   const [a, { modelos }, proyecto] = await Promise.all([almacen.leerAjustes(), almacen.leerModelos(), proyectoDe(carpeta)])
-  const material = await reunirMaterial(b, carpeta, a.ocultarSecretos, fuente(a))
-  return { a, modelos, material, pedido: armarPedido(b, proyecto, material.texto, modelos, a.estilosPropios) }
+  const [material, experiencia] = await Promise.all([reunirMaterial(b, carpeta, a.ocultarSecretos, fuente(a)), experienciaDe(carpeta, a)])
+  return { a, modelos, proyecto, material, experiencia, pedido: armarPedido(b, proyecto, material.texto, modelos, a.estilosPropios, { experiencia }) }
 }
 
 async function conectado(a: Ajustes): Promise<Conexion & { activo: 'cuenta' | 'api' }> {
@@ -94,39 +108,49 @@ async function conectado(a: Ajustes): Promise<Conexion & { activo: 'cuenta' | 'a
   return c as Conexion & { activo: 'cuenta' | 'api' }
 }
 
-/** Arma o ajusta una consigna. Con "repasar", hace una segunda pasada sobre lo que acaba de escribir. */
-async function componerConClaude(b: Borrador, carpeta: string | null, instruccion: string | null) {
+/** La última exploración: si se vuelve a armar lo mismo con más respuestas, no hace falta repetirla. */
+let explorado: { clave: string; cuando: number; dato: Investigacion } | null = null
+
+async function componerConClaude(tipo: Encargo['tipo'], b: Borrador, carpeta: string | null, instruccion = '') {
   armando?.abort()
   const control = (armando = new AbortController())
+  const basta = (conformar = new AbortController())
   const inicio = Date.now()
   try {
-    const { a, modelos, pedido } = await preparar(b, carpeta)
+    const { a, modelos, proyecto, material, experiencia } = await preparar(b, carpeta)
     const c = await conectado(a)
     control.signal.throwIfAborted()
-    const modelo = buscarModelo(a.modeloGenerador, modelos)
-    let recibido = 0
-    const pedir = async (texto: string) => {
-      const r = await consultar(c.activo, c.claudeCode.ruta, {
-        modelo, sistema: SISTEMA, mensajes: [{ autor: 'usuario', texto }], esfuerzo: a.esfuerzoGenerador, senal: control.signal, enSecciones: true,
-        alEscribir: (t) => avisar('avance', (recibido += t.length))
-      })
-      return { respuesta: r.secciones!, costo: r.costo }
-    }
-    let r = await pedir(instruccion === null ? pedido : armarRepaso(b, pedido, instruccion))
-    if (instruccion === null && a.repasar) {
-      const primera = r
-      const con = { ...b, textos: { ...b.textos, ...primera.respuesta.textos } }
-      r = await pedir(armarRepaso(con, pedido, ''))
-      r = { respuesta: { ...r.respuesta, preguntas: r.respuesta.preguntas.length ? r.respuesta.preguntas : primera.respuesta.preguntas }, costo: r.costo + primera.costo }
-    }
-    if (instruccion === null) actividad.registrar('consigna.armada', { modelo: modelo.id, via: c.activo, costo: r.costo, ms: Date.now() - inicio })
-    else actividad.registrar('consigna.ajustada', { modelo: modelo.id, via: c.activo, costo: r.costo })
-    return { ...r, via: c.activo }
+    const redactor = buscarModelo(a.modeloGenerador, modelos)
+    const clave = `${carpeta}|${b.pedido.trim()}`
+    const r = await trabajar(
+      {
+        tipo, borrador: b, instruccion, proyecto, material: material.texto, experiencia, modelos, propios: a.estilosPropios, nivel: a.revision, explorar: a.explorar,
+        previa: explorado?.clave === clave && Date.now() - explorado.cuando < 20 * 60_000 ? explorado.dato : null,
+        herramientas: herramientasDelAsistente(proyecto, a, true), esfuerzo: a.esfuerzoGenerador, deAUno: a.liviano,
+        quien: { redactor, explorador: buscarModelo(a.modeloExplorador, modelos), lectura: buscarModelo(b.opciones.modelo, modelos), contraste: buscarModelo(a.modeloContraste, modelos) }
+      },
+      {
+        cancelar: control.signal, conformarse: basta.signal,
+        avisar: (pasos) => avisar('equipo', pasos),
+        escribiendo: (n) => avisar('avance', n),
+        pedir: async (p) => {
+          const x = await consultar(c.activo, c.claudeCode.ruta, {
+            modelo: p.modelo, sistema: p.sistema, mensajes: [{ autor: 'usuario', texto: p.mensaje }], esfuerzo: p.esfuerzo, senal: p.senal, esquema: p.esquema,
+            herramientas: p.herramientas, alEscribir: p.alEscribir, alConsultar: p.alConsultar
+          }).catch(async (e) => Promise.reject(p.senal.aborted ? e : new Error(await explicar(e))))
+          return { dato: x.dato as never, costo: x.costo }
+        }
+      }
+    )
+    if (r.investigacion) explorado = { clave, cuando: Date.now(), dato: r.investigacion }
+    if (tipo === 'nueva') actividad.registrar('consigna.armada', { modelo: redactor.id, via: c.activo, costo: r.costo, ms: Date.now() - inicio, revision: a.revision, estado: r.informe.estado })
+    else actividad.registrar('consigna.ajustada', { modelo: redactor.id, via: c.activo, costo: r.costo })
+    return { respuesta: r.respuesta, informe: r.informe, costo: r.costo, via: c.activo }
   } catch (e) {
     if (control.signal.aborted) throw new Error('Cancelado.')
     throw e
   } finally {
-    if (armando === control) armando = null
+    if (armando === control) armando = conformar = null
   }
 }
 
@@ -216,16 +240,23 @@ const manejadores: Manejadores = {
     const a = await almacen.leerAjustes()
     return reunirMaterial(b, carpeta, a.ocultarSecretos, fuente(a))
   },
-  generar: (b, carpeta) => componerConClaude(b, carpeta, null),
-  ajustarConsigna: (b, carpeta, instruccion) => componerConClaude(b, carpeta, instruccion),
+  generar: (b, carpeta) => componerConClaude('nueva', b, carpeta),
+  ajustarConsigna: (b, carpeta, instruccion) => componerConClaude(instruccion.trim() ? 'ajuste' : 'revision', b, carpeta, instruccion),
+  async conformarse() {
+    conformar?.abort()
+  },
   async cancelar() {
     armando?.abort()
   },
   async copiarPedido(b, carpeta) {
     const { material, pedido } = await preparar(b, carpeta)
-    const texto = pedidoParaChat(pedido)
+    const texto = pedidoParaChat(pedido, b.opciones.destino)
     clipboard.writeText(texto)
     return { ...material, texto: '', tokens: estimarTokens(texto) }
+  },
+  async copiarRevision(b, carpeta) {
+    const { a, modelos, pedido } = await preparar(b, carpeta)
+    clipboard.writeText(revisionParaChat(b, pedido, textoFinal(b, { modelos, propios: a.estilosPropios })))
   },
   async copiar(texto, esConsigna) {
     clipboard.writeText(texto)
@@ -335,7 +366,7 @@ const manejadores: Manejadores = {
     return { ...c, sinBoveda }
   },
   leerHistorial: (carpeta) => almacen.leerHistorial(carpeta),
-  calificar: (carpeta, id, r) => almacen.calificar(carpeta, id, r),
+  calificar: (carpeta, id, r, comentario) => almacen.calificar(carpeta, id, r, comentario),
   borrarConsigna: (carpeta, id) => almacen.borrarConsigna(carpeta, id),
   async mostrarArchivo(ruta) {
     if (!(await almacen.leerHistorial(null)).some((c) => c.archivo === ruta)) throw new Error('Ese archivo no pertenece a una consigna guardada.')

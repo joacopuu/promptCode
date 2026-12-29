@@ -2,7 +2,7 @@ import { createSdkMcpServer, query, tool, type Options, type SDKResultMessage } 
 import { app } from 'electron'
 import { z } from 'zod'
 import { entornoLimpio } from './conexion'
-import { EsquemaConsigna, repartir, type Consulta, type Contestacion } from './motor'
+import { controlar, Incompleta, type Consulta, type Contestacion } from './motor'
 
 export function explicarResultado(r: SDKResultMessage): string {
   if (r.subtype === 'error_max_budget_usd') return 'Se alcanzó el límite de gasto que pusiste en Ajustes.'
@@ -39,10 +39,10 @@ export async function consultar(ruta: string, q: Consulta): Promise<Contestacion
     strictMcpConfig: true,
     persistSession: false,
     includePartialMessages: true,
-    maxTurns: 16,
+    maxTurns: 24,
     abortController: control
   }
-  if (q.enSecciones) opciones.outputFormat = { type: 'json_schema', schema: z.toJSONSchema(EsquemaConsigna, { target: 'draft-7' }) as Record<string, unknown> }
+  if (q.esquema) opciones.outputFormat = { type: 'json_schema', schema: z.toJSONSchema(q.esquema, { target: 'draft-7' }) as Record<string, unknown> }
   if (q.herramientas?.length) {
     opciones.mcpServers = {
       consigna: createSdkMcpServer({
@@ -76,16 +76,16 @@ export async function consultar(ruta: string, q: Consulta): Promise<Contestacion
             nuevoBloque = false
             texto += parte
             q.alEscribir?.(parte)
-          } else if (e.delta.type === 'input_json_delta' && q.enSecciones) q.alEscribir?.(e.delta.partial_json)
+          } else if (e.delta.type === 'input_json_delta' && q.esquema && !q.herramientas) q.alEscribir?.(e.delta.partial_json)
         }
       } else if (m.type === 'result') {
-        if (m.subtype === 'error_max_turns' && texto && !q.enSecciones) {
+        if (m.subtype === 'error_max_structured_output_retries') throw new Incompleta()
+        if (m.subtype === 'error_max_turns' && texto && !q.esquema) {
           return { texto: `${texto}\n\nLlegué al máximo de consultas antes de terminar. Preguntame algo más puntual para seguir.`, costo: m.total_cost_usd }
         }
         if (m.subtype !== 'success' || m.is_error) throw new Error(explicarResultado(m))
-        if (!q.enSecciones) return { texto: texto || m.result, costo: m.total_cost_usd }
-        if (!m.structured_output) throw new Error('Claude devolvió una respuesta incompleta. Volvé a intentarlo.')
-        return { texto: '', secciones: repartir(m.structured_output), costo: m.total_cost_usd }
+        if (!q.esquema) return { texto: texto || m.result, costo: m.total_cost_usd }
+        return { texto: '', dato: controlar(q.esquema, m.structured_output), costo: m.total_cost_usd }
       }
     }
     throw new Error('Claude Code se cerró sin responder. Volvé a intentarlo.')

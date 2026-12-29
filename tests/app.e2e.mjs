@@ -2,14 +2,21 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { abridor, crearApi, crearDatos, foto, paso, RESPUESTA, resultadosDe } from './simulador.mjs'
+import { abridor, crearApi, crearDatos, crearEquipo, foto, paso, resultadosDe, rolDe } from './simulador.mjs'
 
 const datos = crearDatos()
 let modo = 'bien'
-const api = await crearApi((c) => {
+const equipo = crearEquipo()
+const api = await crearApi(async (c) => {
   if (modo === '401') return { estado: 401, tipo: 'authentication_error' }
   if (modo === 'lento') return Object.assign([], { colgar: true })
-  if (c.output_config?.format) return [{ type: 'text', text: JSON.stringify(/<consigna_actual>/.test(JSON.stringify(c.messages)) ? { ...RESPUESTA, objetivo: 'Versión ajustada.', preguntas: [] } : RESPUESTA) }]
+  if (c.output_config?.format) {
+    if (modo === 'sin-opiniones' && ['lectura', 'contraste'].includes(rolDe(c))) return { estado: 400, tipo: 'invalid_request_error' }
+    if (rolDe(c) === 'explorador' && !resultadosDe(c).length) return [{ type: 'tool_use', name: 'leer_archivo', input: { ruta: 'src/paginas/Turnos.tsx' } }, { type: 'tool_use', name: 'leer_archivo', input: { ruta: 'informe.docx' } }]
+    // Una pausa como la de un agente real, para poder ver al equipo trabajando.
+    if (rolDe(c) === 'lectura') await new Promise((r) => setTimeout(r, 700))
+    return [{ type: 'text', text: JSON.stringify(equipo(c)) }]
+  }
   const vueltas = resultadosDe(c).length
   if (!vueltas) return [{ type: 'text', text: 'Miro el proyecto.' }, { type: 'tool_use', name: 'ver_proyecto', input: { filtro: '' } }, { type: 'tool_use', name: 'buscar_en_chats', input: { texto: 'cancelar', solo_este_proyecto: true } }]
   if (vueltas === 2) return [{ type: 'tool_use', name: 'leer_archivo', input: { ruta: 'src/config.ts' } }, { type: 'tool_use', name: 'leer_archivo', input: { ruta: '.env' } }]
@@ -42,6 +49,7 @@ try {
   await paso('reconoce la tarea, ordena sin IA y adapta la verificación', async () => {
     await v.locator('#pedido').fill('Quiero agregar un botón para que los clientes cancelen turnos. Lo piden siempre por mensaje. No agregues librerías nuevas.')
     await v.getByText('Parece un trabajo de agregar algo nuevo').waitFor()
+    await v.getByText('sobre sitio o app web').waitFor()
     await v.getByRole('button', { name: 'Ordenar sin IA' }).click()
     await v.locator('.tramo', { hasText: 'No agregues librerías nuevas' }).waitFor()
     const t = await v.locator('.texto').innerText()
@@ -81,6 +89,22 @@ try {
     await v.getByRole('button', { name: 'Deshacer' }).click()
     await v.locator('.tramo', { hasText: 'cancelen turnos' }).waitFor()
   })
+  await paso('pide otra opinión por el chat, sin conectar nada', async () => {
+    await v.getByRole('button', { name: 'Pedir otra opinión en mi chat' }).click()
+    await v.getByRole('button', { name: 'Pegar la respuesta' }).waitFor()
+    const copiado = await portapapeles(app)
+    assert.ok(copiado.startsWith('Vas a revisar un prompt') && copiado.includes('<secciones_actuales>'))
+    await v.getByRole('button', { name: 'Volver' }).click()
+  })
+  await paso('una consigna para un chat no usa archivos con @ ni se ejecuta', async () => {
+    await v.locator('.opciones summary').click()
+    await v.getByLabel('Dónde la vas a usar').selectOption('chat')
+    await v.locator('.tramo', { hasText: 'Te adjunto Turnos.tsx' }).waitFor()
+    assert.ok(!(await v.locator('.texto').innerText()).includes('@'))
+    assert.equal(await v.locator('.hoja').getByRole('button', { name: 'Ejecutar' }).count(), 0)
+    await v.getByLabel('Dónde la vas a usar').selectOption('code')
+    await v.locator('.opciones summary').click()
+  })
   await paso('guarda la clave cifrada y la prueba', async () => {
     await ir('Ajustes')
     await v.getByLabel('Clave de API', { exact: true }).fill('hola')
@@ -106,12 +130,23 @@ try {
   })
   await paso('arma con Claude y muestra las preguntas', async () => {
     await v.getByRole('button', { name: 'Armar con Opus 5.6' }).click()
-    await v.locator('.trabajando').waitFor()
+    await v.locator('.equipo').waitFor()
+    await v.locator('.paso-equipo', { hasText: 'Segunda opinión' }).first().waitFor()
+    await foto(v, '03-equipo')
     await v.locator('.tramo', { hasText: 'Permitir que cada cliente' }).waitFor()
     await v.waitForTimeout(420)
     await foto(v, '03-resaltador')
     await v.getByText('¿Querés avisarle a la barbería').waitFor()
-    const { cuerpo: c, beta, clave } = api.pedidos.at(-1)
+    const deRol = (r) => api.pedidos.filter((p) => rolDe(p.cuerpo) === r)
+    assert.deepEqual(['explorador', 'redactor', 'lectura', 'contraste', 'editor'].map((r) => deRol(r).length), [2, 1, 2, 2, 1])
+    const { cuerpo: c, beta, clave } = deRol('redactor')[0]
+    // El redactor recibe lo que encontró el explorador, sin los datos con fuentes falsas.
+    const visto = JSON.stringify(c.messages)
+    assert.ok(visto.includes('se arma en una sola pantalla') && !visto.includes('fuente falsa'))
+    assert.match(JSON.stringify(resultadosDe(deRol('explorador')[1].cuerpo)), /Informe de la barbería/)
+    // La segunda opinión no ve el pedido, y la tercera usa otro modelo.
+    assert.ok(!JSON.stringify(deRol('lectura')[0].cuerpo.messages).includes('Lo piden siempre por mensaje'))
+    assert.equal(deRol('contraste')[0].cuerpo.model, 'claude-sonnet-5-6')
     assert.equal(c.model, 'claude-opus-5-6')
     assert.equal(c.output_config.format.type, 'json_schema')
     assert.equal(c.fallbacks, 'default')
@@ -124,11 +159,38 @@ try {
     await v.waitForTimeout(300)
     await foto(v, '04-armada')
   })
+  await paso('muestra qué opinó cada agente y qué se hizo', async () => {
+    await v.getByText('Se corrigieron', { exact: false }).or(v.getByText('se corrigieron')).first().waitFor()
+    await v.locator('.informe').getByText('lo demostraría con dos tests').waitFor()
+    await v.getByText('Ver las 2 objeciones y qué se hizo').click()
+    await v.getByText('Cambiaba lo que se iba a construir').waitFor()
+    await v.getByText('Ver qué encontró el explorador').click()
+    await v.locator('.informe').scrollIntoViewIfNeeded()
+    await v.waitForTimeout(400)
+    await foto(v, '04-informe')
+    await v.getByRole('button', { name: 'Sumarlo como referencia' }).click()
+    await v.locator('.tramo', { hasText: '@src/fechas.ts' }).waitFor()
+    await v.locator('#s-contexto').fill('Lo cambié a mano.')
+    await v.getByText('Cambiaste la consigna después').waitFor()
+    await v.locator('.versiones summary').click()
+    await v.getByRole('button', { name: 'Recuperar' }).first().click()
+    await v.getByText('Versión recuperada').waitFor()
+    await v.getByRole('button', { name: 'Deshacer' }).click()
+    assert.equal(await v.locator('#s-contexto').inputValue(), 'Lo cambié a mano.')
+  })
+  await paso('si las opiniones fallan, entrega igual lo escrito', async () => {
+    modo = 'sin-opiniones'
+    await v.getByRole('button', { name: 'Armar con Opus 5.6' }).click()
+    await v.getByText('La revisión no terminó').first().waitFor()
+    await v.locator('.tramo', { hasText: 'Permitir que cada cliente' }).waitFor()
+    modo = 'bien'
+  })
   await paso('ajusta la consigna con una indicación', async () => {
     await v.getByLabel('Qué cambiar de la consigna').fill('más corta')
     await v.getByRole('button', { name: 'Ajustar' }).click()
-    await v.locator('.tramo', { hasText: 'Versión ajustada' }).waitFor()
-    assert.match(JSON.stringify(api.pedidos.at(-1).cuerpo.messages), /más corta/)
+    await v.getByText('Consigna ajustada').waitFor()
+    assert.match(JSON.stringify(api.pedidos.findLast((p) => rolDe(p.cuerpo) === 'ajuste').cuerpo.messages), /más corta/)
+    assert.match(JSON.stringify(api.pedidos.findLast((p) => rolDe(p.cuerpo) === 'contraste').cuerpo.messages), /cambio_que_pidio_despues/)
     await v.getByRole('button', { name: 'Deshacer' }).click()
     await v.locator('.tramo', { hasText: 'Permitir que cada cliente' }).waitFor()
   })
@@ -201,7 +263,9 @@ try {
     assert.match(await portapapeles(app), /^Permitir que cada cliente/)
     await ir('Guardadas')
     await v.getByRole('button', { name: 'Funcionó', exact: true }).click()
-    await v.waitForTimeout(400)
+    await v.getByLabel(/^Comentario sobre/).fill('Ayudó decir las 2 horas')
+    await v.keyboard.press('Enter')
+    await v.getByText('Anotado').waitFor()
     await foto(v, '08-guardadas')
     const [md] = readdirSync(path.join(datos.proyecto, 'consigna/prompts'))
     assert.match(readFileSync(path.join(datos.proyecto, 'consigna/prompts', md), 'utf8'), /resultado: funcionó\n---\n\nPermitir/)
@@ -210,7 +274,7 @@ try {
   })
   await paso('resume la actividad sin guardar textos', async () => {
     await ir('Actividad')
-    await v.getByText('1 consigna armada').waitFor()
+    await v.getByText('2 consignas armadas').waitFor()
     await v.getByRole('heading', { name: 'Resultado por estilo' }).waitFor()
     await foto(v, '09-actividad')
     assert.ok(!/turno|barber/i.test(readFileSync(path.join(datos.base, 'datos/actividad.jsonl'), 'utf8')))
@@ -223,6 +287,13 @@ try {
     await v.keyboard.press('Control+k')
     await v.keyboard.press('Control+k')
     await v.locator('dialog').waitFor({ state: 'detached' })
+  })
+  await paso('aprende de las consignas que ya calificaste', async () => {
+    await ir('Armar')
+    await v.getByRole('button', { name: 'Rápida' }).click()
+    await v.getByRole('button', { name: 'Armar con Opus 5.6' }).click()
+    await v.getByText('Pasó los filtros').first().waitFor()
+    assert.match(JSON.stringify(api.pedidos.findLast((p) => rolDe(p.cuerpo) === 'redactor').cuerpo.messages), /<experiencia>[^<]*Funcionó\. Según la persona: Ayudó decir las 2 horas/)
   })
   await paso('sin carpeta en el proyecto, no crea nada ahí', async () => {
     await ir('Ajustes')

@@ -1,5 +1,5 @@
 import type {
-  Ajustes, Analisis, Borrador, Chat, Conexion, ConsignaGuardada, Ejecucion, Hallado, Material, MensajeAsistente, MensajeChat, Modelo, PermisosEjecucion, Proyecto,
+  Ajustes, Analisis, Borrador, Chat, Conexion, ConsignaGuardada, Ejecucion, Hallado, Informe, Material, MensajeAsistente, MensajeChat, Modelo, PasoEquipo, PermisosEjecucion, Proyecto,
   Respuesta, RespuestaIA, Resultado
 } from './tipos'
 import type { Resumen } from './eventos'
@@ -13,6 +13,7 @@ export interface Inicio {
   obsidian: boolean
 }
 type R<T> = Promise<Respuesta<T>>
+export interface Armada { respuesta: RespuestaIA; informe: Informe; costo: number; via: 'cuenta' | 'api' }
 
 /** Todo lo que la ventana puede pedirle al proceso principal. */
 export interface Api {
@@ -30,10 +31,13 @@ export interface Api {
   borrarIndice(): R<void>
 
   reunirMaterial(b: Pick<Borrador, 'archivos' | 'chats' | 'notas'>, carpeta: string | null): R<Material>
-  generar(b: Borrador, carpeta: string | null): R<{ respuesta: RespuestaIA; costo: number; via: 'cuenta' | 'api' }>
-  ajustarConsigna(b: Borrador, carpeta: string | null, instruccion: string): R<{ respuesta: RespuestaIA; costo: number; via: 'cuenta' | 'api' }>
+  generar(b: Borrador, carpeta: string | null): R<Armada>
+  ajustarConsigna(b: Borrador, carpeta: string | null, instruccion: string): R<Armada>
   cancelar(): R<void>
+  /** Termina la revisión y devuelve la mejor versión hasta ahora. */
+  conformarse(): R<void>
   copiarPedido(b: Borrador, carpeta: string | null): R<Material>
+  copiarRevision(b: Borrador, carpeta: string | null): R<void>
 
   copiar(texto: string, esConsigna: boolean): R<void>
   pegar(): R<string>
@@ -55,7 +59,7 @@ export interface Api {
   guardarNotas(carpeta: string, notas: string): R<void>
   guardarConsigna(carpeta: string | null, b: Borrador, prompt: string): R<ConsignaGuardada & { sinBoveda: boolean }>
   leerHistorial(carpeta: string | null): R<ConsignaGuardada[]>
-  calificar(carpeta: string, id: string, r: Resultado): R<void>
+  calificar(carpeta: string, id: string, r: Resultado, comentario?: string): R<void>
   borrarConsigna(carpeta: string, id: string): R<void>
   mostrarArchivo(ruta: string): R<void>
   guardarBorrador(carpeta: string | null, b: Borrador): R<void>
@@ -78,7 +82,7 @@ export interface Api {
 
 export const CANALES: (keyof Api)[] = [
   'iniciar', 'listaParaCerrar', 'conexion', 'elegirCarpeta', 'crearProyecto', 'abrirProyecto', 'analizar', 'listarChats', 'leerChat', 'buscar', 'borrarIndice',
-  'reunirMaterial', 'generar', 'ajustarConsigna', 'cancelar', 'copiarPedido', 'copiar', 'pegar', 'anotarOrden',
+  'reunirMaterial', 'generar', 'ajustarConsigna', 'cancelar', 'conformarse', 'copiarPedido', 'copiarRevision', 'copiar', 'pegar', 'anotarOrden',
   'leerCharla', 'preguntar', 'callar', 'borrarCharla',
   'ejecutar', 'confiar', 'continuar', 'responderPermiso', 'detener', 'listarEjecuciones', 'abrirEnTerminal',
   'guardarNotas', 'guardarConsigna', 'leerHistorial', 'calificar', 'borrarConsigna', 'mostrarArchivo', 'guardarBorrador',
@@ -89,9 +93,10 @@ export const CANALES: (keyof Api)[] = [
 /** Avisos que manda el proceso principal sin que la ventana los pida. */
 export interface Avisos {
   avance: number
+  equipo: PasoEquipo[]
   escritura: { texto?: string; consulta?: string }
   ejecucion: Ejecucion
   /** La app se está por cerrar: hay que guardar lo que falte. */
   cerrando: null
 }
-export const AVISOS: (keyof Avisos)[] = ['avance', 'escritura', 'ejecucion', 'cerrando']
+export const AVISOS: (keyof Avisos)[] = ['avance', 'equipo', 'escritura', 'ejecucion', 'cerrando']
