@@ -12,7 +12,8 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "empaquetar": "electron-vite build && electron-builder --win"
+    "empaquetar": "electron-vite build && electron-builder --win",
+    "test:completo": "node tests/app.e2e.mjs && node tests/cuenta.e2e.mjs && node tests/estres.e2e.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",

@@ -1,5 +1,6 @@
 appId: ar.consigna.app
 productName: Consigna
+compression: maximum
 directories:
   output: dist
 files:
@@ -8,6 +9,7 @@ files:
   # Todo el código ya está incluido en out/.
   - '!node_modules/**'
 electronLanguages: [es, es-419, en-US]
+npmRebuild: false
 win:
   icon: recursos/icono.png
   target:

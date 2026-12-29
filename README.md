@@ -1,49 +1,58 @@
 # Consigna
 
-App de escritorio que arma prompts para Claude Code a partir de tu pedido, los archivos de tu proyecto y tus chats anteriores.
+App de Windows que convierte un pedido contado con tus palabras en un prompt bien armado para Claude Code. Lee tu proyecto y tus chats anteriores, y si querés lo ejecuta.
 
-## Usarla
+![Ventana de Consigna con el pedido en el centro y la hoja del prompt a la derecha](docs/imagenes/armar.png)
 
-Instalala con `dist/Instalar-Consigna.exe`. Windows puede mostrar "Windows protegió su PC" porque el instalador no está firmado.
+## Instalar
 
-1. Abrí la carpeta de tu proyecto y marcá los archivos y chats que importan.
-2. Contá qué necesitás y elegí uno o varios estilos.
-3. Armá la consigna de una de estas formas:
-   - **Con Claude:** en la app, con conexión a la API. Se cobra aparte de la suscripción.
-   - **En mi chat de Claude:** copia el pedido para pegarlo en un chat y después lee la respuesta.
-   - **Ordenar sin IA:** reparte lo que escribiste en secciones, sin enviar nada.
-4. Revisá las secciones, copiá y pegá en Claude Code.
+1. Descargá `Instalar-Consigna.exe` de la [última versión](https://github.com/joacopuu/promptCode/releases/latest).
+2. Abrilo. Windows puede mostrar "Windows protegió su PC", porque el instalador no está firmado. Tocá **Más información** y después **Ejecutar de todas formas**.
 
-Para conectar la API:
+## Conectar Claude
 
-```
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
+| Forma | Cómo | Costo |
+|---|---|---|
+| Tu cuenta | Ajustes, **Conectar mi cuenta**. Hace falta [Claude Code](https://code.claude.com/docs/en/setup). | Incluido en tu plan |
+| Clave de API | Ajustes, pegar la clave. Se guarda cifrada. | Se paga lo que se usa |
+| Sesión de la Consola | `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart` | Se paga lo que se usa |
+| Sin conectar | **Armar en mi chat de Claude** u **Ordenar sin IA** | Gratis |
 
-También podés pegar una clave de API en Ajustes. Se guarda cifrada con tu cuenta de Windows.
+## Qué hace
+
+- **Armar:** reparte tu pedido en ocho secciones editables, con 15 estilos que se combinan y se regulan. Avisa si falta algo importante.
+- **Asistente:** responde sobre tu proyecto, tus chats y tus consignas. Solo puede leer.
+- **Ejecutar:** Claude Code trabaja en tu carpeta. Contestás sus preguntas y sus permisos desde la app.
+- **Proyecto:** revisa la carpeta sin usar IA y propone consignas para lo que encuentra.
+- **Buscar:** encuentra cualquier cosa dicha en tus chats de Claude Code.
+- **Guardadas y Actividad:** qué pediste, qué funcionó y cuánto gastaste.
+
+Atajos: `Ctrl+K` abre todas las acciones, `Ctrl+Enter` arma, `Ctrl+S` guarda, `Ctrl+Shift+C` copia y `Ctrl+1` a `Ctrl+8` cambian de vista.
 
 ## Qué guarda y dónde
 
 | Lugar | Contenido |
 |---|---|
-| `TuProyecto/consigna/` | `contexto.md` (tus notas), `prompts/` y `actividad.md` |
-| `%APPDATA%/Consigna/` | Ajustes, borrador, clave cifrada, historial comprimido y `modelos.json` si lo editás |
+| `TuProyecto/consigna/` | Notas, consignas, ejecuciones y actividad, en Markdown. Se puede apagar. |
+| `%APPDATA%/Consigna/` | Ajustes, clave cifrada, historial comprimido e índice de búsqueda |
 
-La app no muestra ni lee archivos `.env`, certificados ni claves privadas, y tapa las claves que reconoce en el material antes de enviarlo.
+La app no abre archivos `.env`, certificados ni claves privadas. También tapa las claves que reconoce antes de enviar material, aunque puede no detectar todas. Al ejecutar una consigna, Claude Code trabaja con sus propias reglas de acceso.
 
 ## Desarrollo
 
 ```
 npm install
-npm run dev          # abre la app con recarga automática
-npm test             # pruebas del núcleo
+npm run dev              # abre la app con recarga automática
+npm run typecheck
+npm test                 # pruebas del núcleo
 npm run build
-node tests/app.e2e.mjs   # prueba la app completa con datos de ejemplo
-npm run empaquetar   # genera el instalador en dist/
+node tests/app.e2e.mjs   # recorre la app completa
+npm run empaquetar       # genera el instalador en dist/
 ```
 
-| Carpeta | Qué hay |
-|---|---|
-| `src/shared` | Estilos, modelos, armado del prompt, revisión y pedido a Claude |
-| `src/main` | Lectura de carpetas y chats, guardado y conexión con Claude |
-| `src/renderer` | La interfaz |
+- [decisiones.md](decisiones.md): qué se decidió, por qué y qué resultados dio
+- [docs/archivos.md](docs/archivos.md): qué hace cada archivo
+- [docs/diseno.md](docs/diseno.md): colores, tipografías y reglas visuales
+- [docs/investigacion.md](docs/investigacion.md): investigación previa sobre prompts
+
+Proyecto personal. No es un producto de Anthropic.
